@@ -1,0 +1,24 @@
+services:
+
+  exim4relay:
+    hostname: ${MAILNAME:?error}
+    image: ghcr.io/trunneml/exim-notification-relay:latest
+    init: true
+    volumes:
+      - spool:/var/spool/exim
+      - mail:/var/mail
+      - ./clients:/etc/exim/clients
+      - ${SSL_DIR:-./ssl}:/etc/exim/ssl
+    environment:
+      SMARTHOST: ${SMARTHOST:?error}
+      SMARTHOST_USERNAME: ${SMARTHOST_USERNAME:?error}
+      SMARTHOST_PASSWORD: ${SMARTHOST_PASSWORD:?error}
+      OVERRIDE_SENDER: ${OVERRIDE_SENDER:-}
+      SSL_CRT: ${SSL_CRT:-exim.crt}
+      SSL_KEY: ${SSL_KEY:-exim.key}
+    ports:
+      - 587:587
+
+volumes:
+  spool:
+  mail:

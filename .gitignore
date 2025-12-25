@@ -1,0 +1,6 @@
+/data
+/exim4/passwd.client
+/docs/*.conf
+/mail
+.env
+/ssl
