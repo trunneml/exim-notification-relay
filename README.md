@@ -81,7 +81,7 @@ The destination is exactly one address with local part and domain; a line withou
 
 User names are not case-sensitive; the sender uses the lower-case name.
 
-The password hash is a crypt hash, for example bcrypt. Use a random password per client and bcrypt cost 12 (about 0.2 s per login):
+The password hash is a crypt hash, for example bcrypt. Use a random password per client and bcrypt cost 12 (about 0.2 s per login). Unknown user names cost the same cost 12 work (`DUMMY_HASH` in exim.conf), so a client with another cost answers at another speed and shows that it exists:
 
 ```sh
 openssl rand -base64 24                     # random client password

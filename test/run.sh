@@ -68,26 +68,33 @@ s.quit()
 if send --password wrong 2>/dev/null; then fail "login with wrong password succeeded"; fi
 
 # A client line without a usable destination must not log in (PLAIN and LOGIN);
-# a valid client logs in with both.
+# a valid client logs in with both. An unknown user must cost the same bcrypt
+# work as a known one, so the answer time does not show which users exist.
 python3 -c '
-import smtplib
+import smtplib, time
 def login(user, mech):
     s = smtplib.SMTP("127.0.0.1", 587, timeout=10)
     s.ehlo("testsystem.example.com"); s.starttls(); s.ehlo("testsystem.example.com")
     s.user, s.password = user, "password"
+    start = time.monotonic()
     try:
         code, _ = s.auth(mech, getattr(s, "auth_" + mech.lower()), initial_response_ok=True)
     except smtplib.SMTPAuthenticationError as e:
         code = e.smtp_code
+    secs = time.monotonic() - start
     s.close()
-    return code
+    return code, secs
 for user in ("nodest", "unqual", "multi"):
     for mech in ("PLAIN", "LOGIN"):
-        code = login(user, mech)
+        code, _ = login(user, mech)
         assert code == 535, f"{user} {mech}: {code}"
 for mech in ("PLAIN", "LOGIN"):
-    code = login("test", mech)
+    code, _ = login("test", mech)
     assert code == 235, f"test {mech}: {code}"
+for mech in ("PLAIN", "LOGIN"):
+    code, secs = login("nobody", mech)
+    assert code == 535, f"nobody {mech}: {code}"
+    assert secs >= 0.1, f"nobody {mech}: answered in {secs:.3f} s, no bcrypt work"
 ' || fail "destination check at login failed"
 
 send --password password || fail "sending failed"
