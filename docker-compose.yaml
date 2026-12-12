@@ -7,8 +7,8 @@ services:
     volumes:
       - spool:/var/spool/exim
       - mail:/var/mail
-      - ./clients:/etc/exim/clients
-      - ${SSL_DIR:-./ssl}:/etc/exim/ssl
+      - ./clients:/etc/exim/clients:ro
+      - ${SSL_DIR:-./ssl}:/etc/exim/ssl:ro
     environment:
       SMARTHOST: ${SMARTHOST:?error}
       SMARTHOST_USERNAME: ${SMARTHOST_USERNAME:?error}
