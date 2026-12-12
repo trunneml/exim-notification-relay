@@ -50,6 +50,20 @@ send() {
     --sender any@sender.test --to someone@foreign.test "$@"
 }
 
+# Without STARTTLS, AUTH must be neither offered nor accepted.
+python3 -c '
+import base64, smtplib
+s = smtplib.SMTP("127.0.0.1", 587, timeout=5)
+s.ehlo("testsystem.example.com")
+assert not s.has_extn("auth"), "AUTH advertised without TLS"
+plain = base64.b64encode(b"\0test\0password").decode()
+code, _ = s.docmd("AUTH", "PLAIN " + plain)
+assert code >= 500, f"AUTH PLAIN without TLS: {code}"
+code, _ = s.docmd("AUTH", "LOGIN")
+assert code >= 500, f"AUTH LOGIN without TLS: {code}"
+s.quit()
+' || fail "AUTH without TLS check failed"
+
 # Wrong password: AUTH must fail and nothing may be relayed.
 if send --password wrong 2>/dev/null; then fail "login with wrong password succeeded"; fi
 
