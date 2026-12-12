@@ -77,11 +77,11 @@ The `clients` file has one line per client:
 username:password-hash:destination-email-address
 ```
 
-The password hash is a crypt hash, for example bcrypt or SHA-512:
+The password hash is a crypt hash, for example bcrypt. Use a random password per client and bcrypt cost 12 (about 0.2 s per login):
 
 ```sh
-htpasswd -nbB username 'secret' | cut -d: -f2    # bcrypt
-openssl passwd -6 'secret'                       # SHA-512
+openssl rand -base64 24                     # random client password
+htpasswd -nBC 12 username | cut -d: -f2     # bcrypt hash; prompts for the password
 ```
 
 
