@@ -1,0 +1,34 @@
+# Mail test: the relay under test delivers to Mailpit as its smarthost.
+# Called by test/run.sh with explicit -f, so a local docker-compose.override.yaml
+# in the repo root is never loaded.
+name: relaytest
+
+services:
+  mailpit:
+    image: docker.io/axllent/mailpit:v1.35.0
+    environment:
+      MP_SMTP_TLS_CERT: /certs/mailpit.crt
+      MP_SMTP_TLS_KEY: /certs/mailpit.key
+      MP_SMTP_AUTH_ACCEPT_ANY: "1"
+    volumes:
+      - ${CERT_DIR:?}/mailpit:/certs:ro
+    ports:
+      - 127.0.0.1:8025:8025
+
+  relay:
+    image: ${IMAGE:?}
+    hostname: notify.test
+    depends_on:
+      - mailpit
+    environment:
+      SMARTHOST: mailpit::1025
+      SMARTHOST_USERNAME: u
+      SMARTHOST_PASSWORD: p
+    volumes:
+      - ./clients:/etc/exim/clients:ro
+      - ${CERT_DIR:?}/relay:/etc/exim/ssl:ro
+      # The smarthost transport verifies the certificate (exim.conf), so the
+      # throwaway CA replaces the system trust store.
+      - ${CERT_DIR:?}/ca.crt:/etc/ssl/certs/ca-certificates.crt:ro
+    ports:
+      - 127.0.0.1:587:587

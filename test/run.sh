@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Mail test: sends through the relay image to Mailpit and checks the rewrite.
+# Usage: IMAGE=<image> test/run.sh   (default image: exim-notification-relay:test)
+set -euo pipefail
+
+cd "$(dirname "$0")"
+export IMAGE="${IMAGE:-exim-notification-relay:test}"
+export CERT_DIR
+CERT_DIR="$(mktemp -d)"
+compose=(docker compose -f compose.yaml)
+api=http://127.0.0.1:8025/api/v1
+
+cleanup() {
+  "${compose[@]}" down -v >/dev/null 2>&1 || true
+  rm -rf "$CERT_DIR"
+}
+fail() {
+  echo "FAIL: $*" >&2
+  "${compose[@]}" logs relay >&2 || true
+  exit 1
+}
+trap cleanup EXIT
+
+# Throwaway CA; Mailpit's certificate must match the SMARTHOST name.
+mkdir -p "$CERT_DIR/mailpit" "$CERT_DIR/relay"
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=test-ca \
+  -keyout "$CERT_DIR/ca.key" -out "$CERT_DIR/ca.crt" 2>/dev/null
+openssl req -newkey rsa:2048 -nodes -subj /CN=mailpit \
+  -keyout "$CERT_DIR/mailpit/mailpit.key" -out "$CERT_DIR/mailpit.csr" 2>/dev/null
+openssl x509 -req -in "$CERT_DIR/mailpit.csr" -days 1 \
+  -CA "$CERT_DIR/ca.crt" -CAkey "$CERT_DIR/ca.key" -CAcreateserial \
+  -extfile <(printf 'subjectAltName=DNS:mailpit') \
+  -out "$CERT_DIR/mailpit/mailpit.crt" 2>/dev/null
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=notify.test \
+  -keyout "$CERT_DIR/relay/exim.key" -out "$CERT_DIR/relay/exim.crt" 2>/dev/null
+chmod -R a+rX "$CERT_DIR"
+
+"${compose[@]}" up -d --quiet-pull
+
+for _ in $(seq 30); do
+  python3 -c 'import smtplib; smtplib.SMTP("127.0.0.1", 587, timeout=2).quit()' 2>/dev/null && break
+  sleep 1
+done
+
+message_count() {
+  curl -fsS "$api/messages" | python3 -c 'import json,sys; print(json.load(sys.stdin)["total"])'
+}
+send() {
+  python3 send_mail.py --host 127.0.0.1 --port 587 --user test \
+    --sender any@sender.test --to someone@foreign.test "$@"
+}
+
+# Wrong password: AUTH must fail and nothing may be relayed.
+if send --password wrong 2>/dev/null; then fail "login with wrong password succeeded"; fi
+
+send --password password || fail "sending failed"
+
+for _ in $(seq 30); do
+  [ "$(message_count)" -ge 1 ] && break
+  sleep 1
+done
+
+curl -fsS "$api/messages" | python3 -c '
+import json, sys
+data = json.load(sys.stdin)
+total = data["total"]
+assert total == 1, f"expected 1 message, got {total}"
+msg = data["messages"][0]
+to = [a["Address"] for a in msg["To"]]
+sender = msg["From"]["Address"]
+assert to == ["dest@example.test"], f"To: {to}"
+assert sender == "test@notify.test", f"From: {sender}"
+# Delivery follows the envelope; Mailpit lists envelope recipients that are
+# not in the headers as Bcc.
+bcc = [a["Address"] for a in msg["Bcc"] or []]
+assert bcc == [], f"envelope recipients outside To: {bcc}"
+' || fail "rewrite check failed"
+
+msg_id=$(curl -fsS "$api/messages" | python3 -c 'import json,sys; print(json.load(sys.stdin)["messages"][0]["ID"])')
+curl -fsS "$api/message/$msg_id" | python3 -c '
+import json, sys
+return_path = json.load(sys.stdin)["ReturnPath"]
+assert return_path == "test@notify.test", f"envelope sender: {return_path}"
+' || fail "envelope sender check failed"
+
+echo "PASS"
