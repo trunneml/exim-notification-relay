@@ -8,7 +8,6 @@ export IMAGE="${IMAGE:-exim-notification-relay:test}"
 export CERT_DIR
 CERT_DIR="$(mktemp -d)"
 compose=(docker compose -f compose.yaml)
-api=http://127.0.0.1:8025/api/v1
 
 cleanup() {
   "${compose[@]}" down -v >/dev/null 2>&1 || true
@@ -37,65 +36,25 @@ chmod -R a+rX "$CERT_DIR"
 
 "${compose[@]}" up -d --quiet-pull
 
+check() { python3 checks.py "$@" || fail "$*"; }
+message_count() { python3 checks.py count; }
+
 for _ in $(seq 30); do
-  python3 -c 'import smtplib; smtplib.SMTP("127.0.0.1", 587, timeout=2).quit()' 2>/dev/null && break
+  python3 checks.py smtp-up 2>/dev/null && break
   sleep 1
 done
 
-message_count() {
-  curl -fsS "$api/messages" | python3 -c 'import json,sys; print(json.load(sys.stdin)["total"])'
-}
 send() {
   python3 send_mail.py --host 127.0.0.1 --port 587 --user test \
     --sender any@sender.test --to someone@foreign.test "$@"
 }
 
-# Without STARTTLS, AUTH must be neither offered nor accepted.
-python3 -c '
-import base64, smtplib
-s = smtplib.SMTP("127.0.0.1", 587, timeout=5)
-s.ehlo("testsystem.example.com")
-assert not s.has_extn("auth"), "AUTH advertised without TLS"
-plain = base64.b64encode(b"\0test\0password").decode()
-code, _ = s.docmd("AUTH", "PLAIN " + plain)
-assert code >= 500, f"AUTH PLAIN without TLS: {code}"
-code, _ = s.docmd("AUTH", "LOGIN")
-assert code >= 500, f"AUTH LOGIN without TLS: {code}"
-s.quit()
-' || fail "AUTH without TLS check failed"
+check no-auth-without-tls
 
 # Wrong password: AUTH must fail and nothing may be relayed.
 if send --password wrong 2>/dev/null; then fail "login with wrong password succeeded"; fi
 
-# A client line without a usable destination must not log in (PLAIN and LOGIN);
-# a valid client logs in with both. An unknown user must cost the same bcrypt
-# work as a known one, so the answer time does not show which users exist.
-python3 -c '
-import smtplib, time
-def login(user, mech):
-    s = smtplib.SMTP("127.0.0.1", 587, timeout=10)
-    s.ehlo("testsystem.example.com"); s.starttls(); s.ehlo("testsystem.example.com")
-    s.user, s.password = user, "password"
-    start = time.monotonic()
-    try:
-        code, _ = s.auth(mech, getattr(s, "auth_" + mech.lower()), initial_response_ok=True)
-    except smtplib.SMTPAuthenticationError as e:
-        code = e.smtp_code
-    secs = time.monotonic() - start
-    s.close()
-    return code, secs
-for user in ("nodest", "unqual", "multi"):
-    for mech in ("PLAIN", "LOGIN"):
-        code, _ = login(user, mech)
-        assert code == 535, f"{user} {mech}: {code}"
-for mech in ("PLAIN", "LOGIN"):
-    code, _ = login("test", mech)
-    assert code == 235, f"test {mech}: {code}"
-for mech in ("PLAIN", "LOGIN"):
-    code, secs = login("nobody", mech)
-    assert code == 535, f"nobody {mech}: {code}"
-    assert secs >= 0.1, f"nobody {mech}: answered in {secs:.3f} s, no bcrypt work"
-' || fail "destination check at login failed"
+check login-codes
 
 send --password password || fail "sending failed"
 
@@ -104,78 +63,21 @@ for _ in $(seq 30); do
   sleep 1
 done
 
-curl -fsS "$api/messages" | python3 -c '
-import json, sys
-data = json.load(sys.stdin)
-total = data["total"]
-assert total == 1, f"expected 1 message, got {total}"
-msg = data["messages"][0]
-to = [a["Address"] for a in msg["To"]]
-sender = msg["From"]["Address"]
-assert to == ["dest@example.test"], f"To: {to}"
-assert sender == "test@notify.test", f"From: {sender}"
-# Delivery follows the envelope; Mailpit lists envelope recipients that are
-# not in the headers as Bcc.
-bcc = [a["Address"] for a in msg["Bcc"] or []]
-assert bcc == [], f"envelope recipients outside To: {bcc}"
-' || fail "rewrite check failed"
-
-msg_id=$(curl -fsS "$api/messages" | python3 -c 'import json,sys; print(json.load(sys.stdin)["messages"][0]["ID"])')
-curl -fsS "$api/message/$msg_id" | python3 -c '
-import json, sys
-return_path = json.load(sys.stdin)["ReturnPath"]
-assert return_path == "test@notify.test", f"envelope sender: {return_path}"
-' || fail "envelope sender check failed"
-
-# Per-IP limit: the third parallel connection from one host is refused.
-python3 -c '
-import smtplib
-held = [smtplib.SMTP("127.0.0.1", 587, timeout=5) for _ in range(2)]
-try:
-    s = smtplib.SMTP("127.0.0.1", 587, timeout=5)
-    code, _ = s.ehlo()
-    raise SystemExit(f"third connection accepted: {code}")
-except smtplib.SMTPConnectError as e:
-    assert e.smtp_code == 421, f"third connection: {e.smtp_code}"
-except smtplib.SMTPServerDisconnected:
-    pass
-finally:
-    for h in held: h.quit()
-' || fail "per-host connection limit check failed"
+check rewrite
+check envelope-sender
+check per-host-limit
 
 # Send limit 2/1h: the second mail passes, the third is deferred with 451.
 # The second mail logs in as TEST: user names are not case-sensitive and the
 # identity is the lower-case name.
 python3 send_mail.py --host 127.0.0.1 --port 587 --user TEST --password password \
   --sender any@sender.test --to someone@foreign.test || fail "second mail under the limit failed"
-python3 -c '
-import smtplib
-s = smtplib.SMTP("127.0.0.1", 587, timeout=10)
-s.ehlo("testsystem.example.com"); s.starttls(); s.ehlo("testsystem.example.com")
-s.login("test", "password")
-s.mail("any@sender.test")
-code, _ = s.rcpt("someone@foreign.test")
-assert code == 451, f"third mail RCPT: {code}"
-s.quit()
-' || fail "send limit check failed"
+check rate-limit --user test
 # The limit holds per client, whatever case the user name is written in.
-python3 -c '
-import smtplib
-s = smtplib.SMTP("127.0.0.1", 587, timeout=10)
-s.ehlo("testsystem.example.com"); s.starttls(); s.ehlo("testsystem.example.com")
-s.login("TEST", "password")
-s.mail("any@sender.test")
-code, _ = s.rcpt("someone@foreign.test")
-assert code == 451, f"mail as TEST after the limit, RCPT: {code}"
-s.quit()
-' || fail "send limit by user name case check failed"
+check rate-limit --user TEST
 sleep 2
 [ "$(message_count)" -eq 2 ] || fail "expected 2 messages after the limit, got $(message_count)"
-curl -fsS "$api/messages" | python3 -c '
-import json, sys
-sender = json.load(sys.stdin)["messages"][0]["From"]["Address"]
-assert sender == "test@notify.test", f"From for login TEST: {sender}"
-' || fail "lower-case identity check failed"
+check lowercase-identity
 
 # The smarthost gets its host name as SNI, the name its certificate is verified
 # against. The output goes into a variable first: with pipefail, grep -q ending
