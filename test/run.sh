@@ -113,4 +113,30 @@ finally:
     for h in held: h.quit()
 ' || fail "per-host connection limit check failed"
 
+# Send limit 2/1h: the second mail passes, the third is deferred with 451.
+send --password password || fail "second mail under the limit failed"
+python3 -c '
+import smtplib
+s = smtplib.SMTP("127.0.0.1", 587, timeout=10)
+s.ehlo("testsystem.example.com"); s.starttls(); s.ehlo("testsystem.example.com")
+s.login("test", "password")
+s.mail("any@sender.test")
+code, _ = s.rcpt("someone@foreign.test")
+assert code == 451, f"third mail RCPT: {code}"
+s.quit()
+' || fail "send limit check failed"
+# The limit holds per client, whatever case the user name is written in.
+python3 -c '
+import smtplib
+s = smtplib.SMTP("127.0.0.1", 587, timeout=10)
+s.ehlo("testsystem.example.com"); s.starttls(); s.ehlo("testsystem.example.com")
+s.login("TEST", "password")
+s.mail("any@sender.test")
+code, _ = s.rcpt("someone@foreign.test")
+assert code == 451, f"mail as TEST after the limit, RCPT: {code}"
+s.quit()
+' || fail "send limit by user name case check failed"
+sleep 2
+[ "$(message_count)" -eq 2 ] || fail "expected 2 messages after the limit, got $(message_count)"
+
 echo "PASS"

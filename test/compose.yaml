@@ -25,6 +25,7 @@ services:
       SMARTHOST_USERNAME: u
       SMARTHOST_PASSWORD: p
       SMTP_ACCEPT_MAX_PER_HOST: "2"
+      RATELIMIT_CLIENT: "2/1h"
     volumes:
       - ./clients:/etc/exim/clients:ro
       - ${CERT_DIR:?}/relay:/etc/exim/ssl:ro

@@ -117,6 +117,9 @@ The Docker Compose setup reads these variables, for example from an `.env` file:
 - **SMTP_ACCEPT_MAX_PER_HOST**  
   Parallel connections per client IP address (default `10`). The relay accepts at most 100 connections in total.
 
+- **RATELIMIT_CLIENT**  
+  Mails per client and period, in the form `<mails>/<period>` (default `500/1h`). Above the limit the relay answers "try again later" (451).
+
 #### Example `.env` file
 
 ```sh
@@ -150,6 +153,8 @@ printf 'Subject: backup failed\n\nDetails ...\n' |
        --user 'username:secret' \
        --mail-from root@backup01 --mail-rcpt root@localhost -T -
 ```
+
+The relay does not block hosts after failed logins. Use fail2ban or CrowdSec for that; both can read the relay's log, which it writes to stdout.
 
 
 ## Releases and Versions
