@@ -1,1 +1,4 @@
 test:$2b$05$APZxyDOfmPnknljc2A.YPein67hRxD29P0NH7.jhI1v7K/whXylqe:dest@example.test
+nodest:$2b$05$APZxyDOfmPnknljc2A.YPein67hRxD29P0NH7.jhI1v7K/whXylqe
+unqual:$2b$05$APZxyDOfmPnknljc2A.YPein67hRxD29P0NH7.jhI1v7K/whXylqe:admin
+multi:$2b$05$APZxyDOfmPnknljc2A.YPein67hRxD29P0NH7.jhI1v7K/whXylqe:a@example.test, b@example.test

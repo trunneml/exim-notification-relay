@@ -67,6 +67,29 @@ s.quit()
 # Wrong password: AUTH must fail and nothing may be relayed.
 if send --password wrong 2>/dev/null; then fail "login with wrong password succeeded"; fi
 
+# A client line without a usable destination must not log in (PLAIN and LOGIN);
+# a valid client logs in with both.
+python3 -c '
+import smtplib
+def login(user, mech):
+    s = smtplib.SMTP("127.0.0.1", 587, timeout=10)
+    s.ehlo("testsystem.example.com"); s.starttls(); s.ehlo("testsystem.example.com")
+    s.user, s.password = user, "password"
+    try:
+        code, _ = s.auth(mech, getattr(s, "auth_" + mech.lower()), initial_response_ok=True)
+    except smtplib.SMTPAuthenticationError as e:
+        code = e.smtp_code
+    s.close()
+    return code
+for user in ("nodest", "unqual", "multi"):
+    for mech in ("PLAIN", "LOGIN"):
+        code = login(user, mech)
+        assert code == 535, f"{user} {mech}: {code}"
+for mech in ("PLAIN", "LOGIN"):
+    code = login("test", mech)
+    assert code == 235, f"test {mech}: {code}"
+' || fail "destination check at login failed"
+
 send --password password || fail "sending failed"
 
 for _ in $(seq 30); do
