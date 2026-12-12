@@ -11,10 +11,40 @@
     {
       "customType": "regex",
       "description": "Dockerfile ARG lines marked with a '# renovate:' comment",
-      "managerFilePatterns": ["/^Dockerfile$/"],
+      "managerFilePatterns": [
+        "/^Dockerfile$/"
+      ],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)( versioning=(?<versioning>\\S+))?\\s+ARG \\S+=(?<currentValue>\\S+)"
       ]
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Actions: wait 7 days so a compromised release is pulled before it is proposed; non-major updates as one weekly PR (each merge is a release)",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest"
+      ],
+      "minimumReleaseAge": "7 days",
+      "groupName": "GitHub Actions",
+      "schedule": [
+        "before 6am on monday"
+      ]
+    },
+    {
+      "description": "Actions: major updates one PR each, also after 7 days",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "minimumReleaseAge": "7 days"
     }
   ]
 }
