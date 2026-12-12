@@ -77,6 +77,8 @@ The `clients` file has one line per client:
 username:password-hash:destination-email-address
 ```
 
+User names are not case-sensitive; the sender uses the lower-case name.
+
 The password hash is a crypt hash, for example bcrypt. Use a random password per client and bcrypt cost 12 (about 0.2 s per login):
 
 ```sh

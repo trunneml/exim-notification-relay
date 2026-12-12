@@ -114,7 +114,10 @@ finally:
 ' || fail "per-host connection limit check failed"
 
 # Send limit 2/1h: the second mail passes, the third is deferred with 451.
-send --password password || fail "second mail under the limit failed"
+# The second mail logs in as TEST: user names are not case-sensitive and the
+# identity is the lower-case name.
+python3 send_mail.py --host 127.0.0.1 --port 587 --user TEST --password password \
+  --sender any@sender.test --to someone@foreign.test || fail "second mail under the limit failed"
 python3 -c '
 import smtplib
 s = smtplib.SMTP("127.0.0.1", 587, timeout=10)
@@ -138,5 +141,10 @@ s.quit()
 ' || fail "send limit by user name case check failed"
 sleep 2
 [ "$(message_count)" -eq 2 ] || fail "expected 2 messages after the limit, got $(message_count)"
+curl -fsS "$api/messages" | python3 -c '
+import json, sys
+sender = json.load(sys.stdin)["messages"][0]["From"]["Address"]
+assert sender == "test@notify.test", f"From for login TEST: {sender}"
+' || fail "lower-case identity check failed"
 
 echo "PASS"
