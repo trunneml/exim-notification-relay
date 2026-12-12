@@ -7,7 +7,10 @@
 # Needs full history and tags (actions/checkout fetch-depth: 0).
 set -eu
 
-inputs="Dockerfile exim.conf docker-compose.yaml"
+# build.yaml counts as input: its release-only steps (login, push, gh release)
+# run only during a release, so a change to them must be proven right away,
+# not at the next exim fix.
+inputs="Dockerfile exim.conf docker-compose.yaml .github/workflows/build.yaml"
 
 if previous=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null); then
   range="$previous..HEAD"

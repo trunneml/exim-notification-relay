@@ -79,6 +79,11 @@ expect "compose is input" "release=true
 version=1.2.4
 previous=v1.2.3"
 
+new_repo v1.2.3; mkdir -p .github/workflows; change .github/workflows/build.yaml -m "fix(deps): update action"
+expect "release workflow is input" "release=true
+version=1.2.4
+previous=v1.2.3"
+
 new_repo v1.2.3; change Dockerfile -m "docs: mention feat: in text"
 expect "feat only at subject start" "release=true
 version=1.2.4

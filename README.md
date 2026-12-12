@@ -115,7 +115,7 @@ The version number describes the image interface, not exim:
 
 Pin `:X` to receive exim fixes without breaking changes.
 
-A release is built automatically when a change to `Dockerfile`, `exim.conf` or `docker-compose.yaml` reaches `main`, after the mail test (`test/run.sh`) passed on the image. The bump comes from the conventional commit subject (`feat:`, `fix:`, `feat!:`), which is the PR title of the squash merge.
+A release is built automatically when a change to `Dockerfile`, `exim.conf`, `docker-compose.yaml` or `.github/workflows/build.yaml` reaches `main`, after the mail test (`test/run.sh`) passed on the image. The bump comes from the conventional commit subject (`feat:`, `fix:`, `feat!:`), which is the PR title of the squash merge.
 
 Renovate opens a PR for each new exim, Alpine or GitHub Action version. The exim and Alpine versions of a release are in the image labels `org.opencontainers.image.exim.version` and `org.opencontainers.image.alpine.version` and in the release notes.
 
