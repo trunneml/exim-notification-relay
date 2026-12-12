@@ -1,5 +1,11 @@
 # Exim4 Notification Mail Relay
 
+[![CI](https://github.com/trunneml/exim-notification-relay/actions/workflows/build.yaml/badge.svg?branch=main)](https://github.com/trunneml/exim-notification-relay/actions/workflows/build.yaml)
+[![Release](https://img.shields.io/github/v/release/trunneml/exim-notification-relay)](https://github.com/trunneml/exim-notification-relay/releases)
+[![Container](https://img.shields.io/badge/ghcr.io-exim--notification--relay-blue?logo=docker)](https://github.com/trunneml/exim-notification-relay/pkgs/container/exim-notification-relay)
+[![License](https://img.shields.io/github/license/trunneml/exim-notification-relay)](LICENCE)
+[![Renovate](https://img.shields.io/badge/renovate-enabled-brightgreen?logo=renovatebot)](https://github.com/renovatebot/renovate)
+
 An SMTP relay for notification mails from servers, routers and web apps. Mails of each client are redirected to one configured mailbox.
 
 Clients log in with their own password. Whatever recipient a client sets, the mail reaches only the configured mailbox; so clients need neither a real mailbox nor a recipient configuration. Only the relay holds the credentials of your mail provider. The restrictions that make the relay secure are the same ones that make it easy to operate (see [Why](#why)).
