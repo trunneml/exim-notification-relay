@@ -1,76 +1,124 @@
 # Exim4 Notification Mail Relay
 
-This project provides a lightweight Exim4-based mail relay that forwards all received emails to a configured destination address based on the authenticated user via a smarthost, regardless of the original recipient.
+An SMTP relay for notification mails from servers, routers and web apps. Mails of each client are redirected to one configured mailbox.
 
-It is especially useful for systems that need SMTP capabilities only to send notification or alert emails to an administrator, while preventing mail delivery to arbitrary external addresses.
+Clients log in with their own password. Whatever recipient a client sets, the mail reaches only the configured mailbox; so clients need neither a real mailbox nor a recipient configuration. Only the relay holds the credentials of your mail provider. The restrictions that make the relay secure are the same ones that make it easy to operate (see [Why](#why)).
+
+```mermaid
+flowchart LR
+    S["Server<br/>(cron, backup, ...)"] -- "To: root@localhost" --> R
+    F["Router<br/>(FRITZ!Box, ...)"] -- "To: support@vendor.example" --> R
+    W["Web app<br/>(notifications, ...)"] -- "To: customer@shop.example" --> R
+    R["<b>Exim Notification Relay</b>"]
+    R -- "from server, router<br/>To: it-admin@company.example" --> M["Your mail provider"]
+    R -- "from web app<br/>To: web-admin@company.example" --> M
+    M --> A1["IT admin mailbox"]
+    M --> A2["Web admin mailbox"]
+
+    classDef relay fill:#2563eb,stroke:#1e3a8a,stroke-width:3px,color:#ffffff
+    class R relay
+```
+
+
+## Why
+
+Servers, backup jobs, monitoring and containers send notification mails: to `root@localhost`, to an address built into the application, or to a configured admin address. The common setup gives every host the credentials of a real mailbox. Each host can then send to anyone, under any sender address.
+
+The relay restricts what a client can do. Each restriction also removes an operations task:
+
+| Restriction | Operations effect |
+|---|---|
+| Every recipient is rewritten to the client's destination | No recipient configuration per application; a built-in `root@localhost` still reaches the admin; a misconfigured application cannot mail real people |
+| One destination per client | A leaked client password reaches one admin mailbox; the relay cannot be used to send spam |
+| Only the relay knows the smarthost credentials | The real mailbox password is stored on one host, not on every server |
+| One password per client | Revoke or rotate one client by changing one line in `clients` |
+| Sender is rewritten to `<username>@<MAILNAME>` | The sender names the client; all mails come from one domain, which SPF and DMARC can permit |
+
+Typical clients:
+
+- servers: monitoring alerts, backup and cron job reports
+- devices with a mail push function, such as routers (FRITZ!Box), NAS and printers
+- web applications operated for oneself, such as WordPress or Paperless-ngx: update notices, error reports, password resets of the operator
+
+All mails of a client reach its one destination. A client that mails other people, for example user registrations of a public WordPress site, needs a regular mail account instead.
 
 
 ## How It Works
 
-- Each notification sender authenticates via SMTP using an individual username and password.
-- Every authenticated user is mapped to exactly one destination email address.
-- When an email is received:
-  - The recipient address is rewritten to the configured destination.
-  - All recipient-related headers (`To`, `Cc`, `Bcc`) are rewritten accordingly.
-  - The sender (SMTP envelope and `From` header) is rewritten to:
+```mermaid
+sequenceDiagram
+    participant W as Web app
+    participant R as Exim Notification Relay
+    participant M as Your mail provider
+    participant A as Web admin mailbox
+    W->>R: login as "webapp"
+    W->>R: From: wordpress@localhost<br/>To: customer@shop.example
+    Note over R: To → web-admin@company.example<br/>From → webapp@notify.company.example
+    R->>M: From: webapp@notify.company.example<br/>To: web-admin@company.example
+    M->>A: deliver
+```
 
-    ```
-    <username>@<notify-domain>
-    ```
+- Each client authenticates with its own username and password from `clients`.
+- Mails of each client are redirected to one configured mailbox: every authenticated user is mapped to exactly one destination email address.
+- Recipient rewrite: the envelope recipients and the `To`, `Cc`, `Bcc` and `Reply-To` headers become the client's destination address.
+- Sender rewrite: the envelope sender and the `From` and `Sender` headers become `<username>@<MAILNAME>`, or `OVERRIDE_SENDER` if set.
+- The relay delivers every mail through `SMARTHOST`, with TLS and a verified certificate.
 
-This guarantees:
-- A clear and consistent sender identity
-- Reduced risk of spam classification
-- No accidental mail forwarding to unintended recipients
+Mails are only classified as legitimate if the SPF and DMARC records of the `MAILNAME` domain permit the smarthost to send for it.
 
 
 ## Configuration
 
 ### Define Clients
 
-Edit the `clients` file. Each line defines one SMTP client, its encrypted password, and the destination email address for all messages sent by that client.
+The `clients` file has one line per client:
 
 ```
-username:encrypted-password:destination-email-address
+username:password-hash:destination-email-address
 ```
 
-Each client can only forward mail to its configured destination.
+The password hash is a crypt hash, for example bcrypt or SHA-512:
+
+```sh
+htpasswd -nbB username 'secret' | cut -d: -f2    # bcrypt
+openssl passwd -6 'secret'                       # SHA-512
+```
 
 
 ### Configure Environment Variables
 
-The Docker Compose setup is parameterized via environment variables. The recommended approach is to create an `.env` file with the following entries:
+The Docker Compose setup reads these variables, for example from an `.env` file:
 
 - **MAILNAME**  
-  Domain appended to rewritten sender addresses (for example `notify.example.com`).
+  Domain of the rewritten sender addresses (for example `notify.company.example`). It is also the relay's host name, which the relay uses in EHLO and which its TLS certificate must match.
 
 - **OVERRIDE_SENDER**  
-  Email address used as the sender and `From` header for all outgoing messages.  
-  Leave empty to use the default `<username>@<MAILNAME>` pattern.
+  Sender address for all outgoing mails.  
+  Leave empty to use `<username>@<MAILNAME>`.
 
 - **SMARTHOST**  
-  External mail server including port, separated by `::`.
+  Mail server and port, separated by `::`.
 
 - **SMARTHOST_USERNAME**  
-  Username used to authenticate against the smarthost.
+  Username for the smarthost.
 
 - **SMARTHOST_PASSWORD**  
-  Password used to authenticate against the smarthost.
+  Password for the smarthost. The relay reads the Docker secret `/run/secrets/SMARTHOST_PASSWORD` instead if it exists; a secret, unlike an environment variable, is not shown by `docker inspect`.
 
 - **SSL_DIR**  
-  Directory mounted into the container containing the SSL certificate and private key files in PEM format.
+  Directory with the relay's certificate and private key in PEM format, mounted to `/etc/exim/ssl`.
 
 - **SSL_CRT**  
-  Filename of the certificate file located in `SSL_DIR`.
+  File name of the certificate in `SSL_DIR` (default `exim.crt`).
 
 - **SSL_KEY**  
-  Filename of the private key file located in `SSL_DIR`.
+  File name of the private key in `SSL_DIR` (default `exim.key`).
 
 #### Example `.env` file
 
 ```sh
-MAILNAME=notify.example.com
-SMARTHOST=mail.example.com::587
+MAILNAME=notify.company.example
+SMARTHOST=mail.provider.example::587
 SMARTHOST_USERNAME=username
 SMARTHOST_PASSWORD=password123
 SSL_DIR=./ssl
@@ -78,23 +126,28 @@ SSL_DIR=./ssl
 
 ### SSL Certificates
 
-It is highly recommended to use certificates issued by a trusted Certificate Authority, such as Let’s Encrypt or another public CA.
-
-For more information on running certificate automation in Docker environments, see:  
+Clients verify the relay's certificate, so use a certificate from a public CA such as Let's Encrypt. For certificate automation in Docker, see:  
 https://github.com/acmesh-official/acme.sh/wiki/Run-acme.sh-in-docker
 
-> **Note**  
-> Self-signed certificates are not trusted by default and may cause TLS validation errors or failed SMTP connections.  
-> They should only be used for testing or local development, never in production environments.
-
-#### Creating Self-Signed Certificates
-
-For testing or local development, you can create self-signed certificates:
+For tests and local development, a self-signed certificate is enough:
 
 ```sh
 mkdir ssl
 openssl req -x509 -newkey rsa:2048 -keyout ssl/exim.key -out ssl/exim.crt -nodes
 ```
+
+
+## Connect a Client
+
+Clients connect to port 587, start TLS with STARTTLS and authenticate with AUTH PLAIN or LOGIN. Recipient and sender may be any address; the relay rewrites both (see [How It Works](#how-it-works)). Example with curl:
+
+```sh
+printf 'Subject: backup failed\n\nDetails ...\n' |
+  curl --url smtp://notify.company.example:587 --ssl-reqd \
+       --user 'username:secret' \
+       --mail-from root@backup01 --mail-rcpt root@localhost -T -
+```
+
 
 ## Releases and Versions
 
@@ -130,13 +183,6 @@ docker build -t exim-notification-relay:test . && test/run.sh
 ```
 
 `test/send_mail.py` sends a single test mail; see `python3 test/send_mail.py --help`.
-
-## Use Cases
-
-- Server and infrastructure monitoring alerts
-- Backup and cron job notifications
-- Containerized applications requiring SMTP without full mail server complexity
-
 
 ## Credits
 
