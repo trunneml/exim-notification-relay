@@ -6,7 +6,6 @@ services:
     init: true
     volumes:
       - spool:/var/spool/exim
-      - mail:/var/mail
       - ./clients:/etc/exim/clients:ro
       - ${SSL_DIR:-./ssl}:/etc/exim/ssl:ro
     environment:
@@ -23,4 +22,3 @@ services:
 
 volumes:
   spool:
-  mail:
