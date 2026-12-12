@@ -170,4 +170,11 @@ sender = json.load(sys.stdin)["messages"][0]["From"]["Address"]
 assert sender == "test@notify.test", f"From for login TEST: {sender}"
 ' || fail "lower-case identity check failed"
 
+# The smarthost gets its host name as SNI, the name its certificate is verified
+# against. The output goes into a variable first: with pipefail, grep -q ending
+# the pipe early would fail the check on a match.
+debug=$(printf 'Subject: sni\n\nsni check\n' |
+  "${compose[@]}" exec -T relay exim -d+tls -odf -f any@sender.test dest@example.test 2>&1) || true
+grep -q '^Setting TLS SNI "mailpit"$' <<<"$debug" || fail "SNI check failed"
+
 echo "PASS"
