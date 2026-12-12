@@ -97,4 +97,20 @@ return_path = json.load(sys.stdin)["ReturnPath"]
 assert return_path == "test@notify.test", f"envelope sender: {return_path}"
 ' || fail "envelope sender check failed"
 
+# Per-IP limit: the third parallel connection from one host is refused.
+python3 -c '
+import smtplib
+held = [smtplib.SMTP("127.0.0.1", 587, timeout=5) for _ in range(2)]
+try:
+    s = smtplib.SMTP("127.0.0.1", 587, timeout=5)
+    code, _ = s.ehlo()
+    raise SystemExit(f"third connection accepted: {code}")
+except smtplib.SMTPConnectError as e:
+    assert e.smtp_code == 421, f"third connection: {e.smtp_code}"
+except smtplib.SMTPServerDisconnected:
+    pass
+finally:
+    for h in held: h.quit()
+' || fail "per-host connection limit check failed"
+
 echo "PASS"

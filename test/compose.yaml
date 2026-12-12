@@ -24,6 +24,7 @@ services:
       SMARTHOST: mailpit::1025
       SMARTHOST_USERNAME: u
       SMARTHOST_PASSWORD: p
+      SMTP_ACCEPT_MAX_PER_HOST: "2"
     volumes:
       - ./clients:/etc/exim/clients:ro
       - ${CERT_DIR:?}/relay:/etc/exim/ssl:ro

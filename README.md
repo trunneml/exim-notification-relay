@@ -114,6 +114,9 @@ The Docker Compose setup reads these variables, for example from an `.env` file:
 - **SSL_KEY**  
   File name of the private key in `SSL_DIR` (default `exim.key`).
 
+- **SMTP_ACCEPT_MAX_PER_HOST**  
+  Parallel connections per client IP address (default `10`). The relay accepts at most 100 connections in total.
+
 #### Example `.env` file
 
 ```sh

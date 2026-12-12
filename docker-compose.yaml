@@ -16,6 +16,7 @@ services:
       OVERRIDE_SENDER: ${OVERRIDE_SENDER:-}
       SSL_CRT: ${SSL_CRT:-exim.crt}
       SSL_KEY: ${SSL_KEY:-exim.key}
+      SMTP_ACCEPT_MAX_PER_HOST: ${SMTP_ACCEPT_MAX_PER_HOST:-}
     ports:
       - 587:587
 
