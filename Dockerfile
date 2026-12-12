@@ -15,8 +15,7 @@ RUN apk --no-cache add exim tini && \
     elif [ "$installed" != "$EXIM_VERSION" ]; then \
       echo "WARNING: exim installed $installed, marker $EXIM_VERSION" >&2; \
     fi && \
-    mkdir /var/spool/exim && \
-    chmod 777 /var/spool/exim && \
+    install -d -o exim -g exim -m 700 /var/spool/exim && \
     ln -sf /dev/stdout /var/log/exim/mainlog && \
     ln -sf /dev/stderr /var/log/exim/panic && \
     ln -sf /dev/stderr /var/log/exim/reject && \
