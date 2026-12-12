@@ -75,7 +75,8 @@ def login_codes(args):
     """A client line without a usable destination must not log in (PLAIN and
     LOGIN); a valid client logs in with both. An unknown user must cost the
     same bcrypt work as a known one, so the answer time does not show which
-    users exist."""
+    users exist. A wrong password must be rejected by AUTH itself; a failed
+    send would also pass on a refused connection or a TLS error."""
     for user in ("nodest", "unqual", "multi"):
         for mech in ("PLAIN", "LOGIN"):
             code, _ = login_code(user, mech)
@@ -83,6 +84,9 @@ def login_codes(args):
     for mech in ("PLAIN", "LOGIN"):
         code, _ = login_code("test", mech)
         assert code == 235, f"test {mech}: {code}"
+    for mech in ("PLAIN", "LOGIN"):
+        code, _ = login_code("test", mech, "wrong")
+        assert code == 535, f"test wrong password {mech}: {code}"
     for mech in ("PLAIN", "LOGIN"):
         code, secs = login_code("nobody", mech)
         assert code == 535, f"nobody {mech}: {code}"
