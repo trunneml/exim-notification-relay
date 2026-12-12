@@ -177,4 +177,14 @@ debug=$(printf 'Subject: sni\n\nsni check\n' |
   "${compose[@]}" exec -T relay exim -d+tls -odf -f any@sender.test dest@example.test 2>&1) || true
 grep -q '^Setting TLS SNI "mailpit"$' <<<"$debug" || fail "SNI check failed"
 
+# An IP address is no valid SNI name: with an IP smarthost the relay sends none.
+# The delivery defers on the certificate name check; the mail stays queued.
+# The SSL_connect check keeps it from passing when the delivery never reaches TLS.
+ip=$("${compose[@]}" exec -T relay getent hosts mailpit | cut -d' ' -f1)
+debug=$(printf 'Subject: sni ip\n\nsni ip check\n' |
+  "${compose[@]}" exec -T -e "SMARTHOST=$ip::1025" relay \
+    exim -d+tls -odf -f any@sender.test dest@example.test 2>&1) || true
+grep -q 'Calling SSL_connect' <<<"$debug" || fail "SNI with IP check: no TLS handshake"
+! grep -q '^Setting TLS SNI' <<<"$debug" || fail "SNI with IP check failed"
+
 echo "PASS"

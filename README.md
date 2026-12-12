@@ -101,7 +101,8 @@ The Docker Compose setup reads these variables, for example from an `.env` file:
   Leave empty to use `<username>@<MAILNAME>`.
 
 - **SMARTHOST**  
-  Mail server and port, separated by `::`.
+  Mail server and port, separated by `::`.  
+  The smarthost's certificate must name this host; an IP address works only with a certificate for that IP.
 
 - **SMARTHOST_USERNAME**  
   Username for the smarthost.
