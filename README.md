@@ -143,15 +143,9 @@ SSL_DIR=./ssl
 
 ### SSL Certificates
 
-Clients verify the relay's certificate, so use a certificate from a public CA such as Let's Encrypt. For certificate automation in Docker, see:  
-https://github.com/acmesh-official/acme.sh/wiki/Run-acme.sh-in-docker
+Clients verify the relay's certificate. It must be issued for `MAILNAME` by a public CA such as [Let's Encrypt](https://letsencrypt.org/getting-started/), and be stored in PEM format in `SSL_DIR`.
 
-For tests and local development, a self-signed certificate is enough:
-
-```sh
-mkdir ssl
-openssl req -x509 -newkey rsa:2048 -keyout ssl/exim.key -out ssl/exim.crt -nodes
-```
+A relay that is reachable only inside a network cannot answer the HTTP challenge; use the [DNS challenge](https://letsencrypt.org/docs/challenge-types/) there. ACME clients that run in Docker: [lego](https://go-acme.github.io/lego/), [acme.sh](https://github.com/acmesh-official/acme.sh/wiki/Run-acme.sh-in-docker).
 
 
 ## Connect a Client
