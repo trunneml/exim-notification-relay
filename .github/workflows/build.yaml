@@ -2,6 +2,8 @@
 # Push to main: release when an image input changed (see
 # .github/scripts/release-info.sh). The release runs in this one job because a
 # tag pushed with GITHUB_TOKEN does not start another workflow.
+name: CI
+
 on:
   pull_request:
     branches:
