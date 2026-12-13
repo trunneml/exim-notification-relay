@@ -1,4 +1,4 @@
-# Exim4 Notification Mail Relay
+# Exim Notification Relay
 
 [![CI](https://github.com/trunneml/exim-notification-relay/actions/workflows/build.yaml/badge.svg?branch=main)](https://github.com/trunneml/exim-notification-relay/actions/workflows/build.yaml)
 [![Release](https://img.shields.io/github/v/release/trunneml/exim-notification-relay)](https://github.com/trunneml/exim-notification-relay/releases)
@@ -71,6 +71,25 @@ sequenceDiagram
 - The relay delivers every mail through `SMARTHOST`, with TLS and a verified certificate.
 
 Mails are only classified as legitimate if the SPF and DMARC records of the `MAILNAME` domain permit the smarthost to send for it.
+
+
+## Alternatives
+
+Other projects cover parts of this. Only Exim Notification Relay combines a central installation with a fixed mailbox and a fixed sender per client.
+
+| Software | Central installation | Destination | Login per client | Fixed mailbox per client | Fixed sender per client |
+|---|---|---|---|---|---|
+| **Exim Notification Relay**<br>![last commit](https://img.shields.io/github/last-commit/trunneml/exim-notification-relay) | ✅ | 📬 mailbox | ✅ | ✅ | ✅ |
+| [Postfix](https://www.postfix.org/), own config<br>![last commit](https://img.shields.io/github/last-commit/vdukhovni/postfix) | ✅ | 📬 mailbox | ✅ | 🟡 same for all clients | 🟡 rejects other senders |
+| [bokysan/docker-postfix](https://github.com/bokysan/docker-postfix)<br>![last commit](https://img.shields.io/github/last-commit/bokysan/docker-postfix) | ✅ | 📬 mailbox | ✅ `SMTPD_SASL_USERS` | ❌ | 🟡 domains only |
+| [juanluisbaptiste/docker-postfix](https://github.com/juanluisbaptiste/docker-postfix)<br>![last commit](https://img.shields.io/github/last-commit/juanluisbaptiste/docker-postfix) | ✅ | 📬 mailbox | ❌ trusts the LAN | ❌ | 🟡 same for all clients |
+| [namshi/docker-smtp](https://github.com/namshi/docker-smtp)<br>![last commit](https://img.shields.io/github/last-commit/namshi/docker-smtp) | ✅ | 📬 mailbox | ❌ IP allowlist | ❌ | ❌ |
+| [Mailrise](https://github.com/YoRyan/mailrise)<br>![last commit](https://img.shields.io/github/last-commit/YoRyan/mailrise) | ✅ | 📱 [Apprise](https://github.com/caronc/apprise) | ✅ static list | 🟡 client picks target | ➖ |
+| [ntfy](https://docs.ntfy.sh/publish/#e-mail-publishing)<br>![last commit](https://img.shields.io/github/last-commit/binwiederhier/ntfy) | ✅ | 📱 [ntfy](https://ntfy.sh/) | 🟡 with access control | 🟡 client picks topic | ➖ |
+| [msmtp](https://marlam.de/msmtp/)<br>![last commit](https://img.shields.io/github/last-commit/marlam/msmtp) | ❌ credentials on every client | 📬 mailbox | ❌ | 🟡 envelope only | ✅ `set_from_header` |
+| [nullmailer](https://github.com/bruceg/nullmailer)<br>![last commit](https://img.shields.io/github/last-commit/bruceg/nullmailer) | ❌ credentials on every client | 📬 mailbox | ❌ | 🟡 `localhost` only | 🟡 envelope only |
+
+✅ yes, ❌ no, 🟡 partly, ➖ does not apply (push gateways send no mail), 📬 mailbox, 📱 push service such as Telegram or Discord
 
 
 ## Configuration
