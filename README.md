@@ -198,21 +198,9 @@ The version number describes the image interface, not exim:
 
 Pin `:X` to receive exim fixes without breaking changes.
 
-A release is built automatically when a change to `Dockerfile`, `exim.conf`, `docker-compose.yaml` or `.github/workflows/build.yaml` reaches `main`, after the mail test (`test/run.sh`) passed on the image. The bump comes from the conventional commit subject (`feat:`, `fix:`, `feat!:`), which is the PR title of the squash merge.
+The exim and Alpine versions of a release are in the image labels `org.opencontainers.image.exim.version` and `org.opencontainers.image.alpine.version` and in the release notes.
 
-Renovate opens a PR for each new exim, Alpine or GitHub Action version. The exim and Alpine versions of a release are in the image labels `org.opencontainers.image.exim.version` and `org.opencontainers.image.alpine.version` and in the release notes.
-
-A PR that moves Alpine to a new minor release (for example 3.25 to 3.26) needs the `alpine_3_25` part of the exim marker in the `Dockerfile` changed by hand.
-
-### Testing
-
-`test/run.sh` builds nothing; it runs the image given in `IMAGE` (default `exim-notification-relay:test`) against Mailpit:
-
-```sh
-docker build -t exim-notification-relay:test . && test/run.sh
-```
-
-`test/send_mail.py` sends a single test mail; see `python3 test/send_mail.py --help`.
+How releases are built and tested: [CONTRIBUTING.md](CONTRIBUTING.md). Security reports: [SECURITY.md](SECURITY.md).
 
 ## Credits
 
