@@ -37,14 +37,15 @@ chmod -R a+rX "$CERT_DIR"
 "${compose[@]}" up -d --quiet-pull
 
 check() { python3 checks.py "$@" || fail "$*"; }
-# Retries a command once a second; fails the test after 30 tries.
+# Retries a command once a second; fails the test after 30 tries with the
+# output of the last try, which names the reason.
 wait_for() {
-  local what=$1; shift
+  local what=$1 out; shift
   for _ in $(seq 30); do
-    "$@" >/dev/null 2>&1 && return 0
+    out=$("$@" 2>&1) && return 0
     sleep 1
   done
-  fail "timeout: $what"
+  fail "timeout: $what: $out"
 }
 
 wait_for "relay port" python3 checks.py smtp-up

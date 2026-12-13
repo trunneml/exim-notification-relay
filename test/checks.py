@@ -1,6 +1,6 @@
 """Checks of the mail test; test/run.sh starts the stack and calls them in order.
 
-Usage: python3 checks.py <check> [args]. Exit 0: the check passed. Exit 1:
+Usage: python3 checks.py <check> [args]. Exit 0: the check passed. Non-zero:
 it failed; the reason is on stderr. The checks share state (send limit,
 Mailpit messages), so they only hold in the order run.sh calls them.
 """
@@ -55,7 +55,6 @@ def count(args):
         assert total >= args.at_least, f"expected at least {args.at_least} messages, got {total}"
     if args.exactly is not None:
         assert total == args.exactly, f"expected {args.exactly} messages, got {total}"
-    print(total)
 
 
 def no_auth_without_tls(args):
@@ -150,7 +149,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="check", required=True)
     sub.add_parser("smtp-up").set_defaults(func=smtp_up)
-    c = sub.add_parser("count", help="print the Mailpit message total")
+    c = sub.add_parser("count")
     c.add_argument("--at-least", type=int)
     c.add_argument("--exactly", type=int)
     c.set_defaults(func=count)
