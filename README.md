@@ -156,13 +156,24 @@ openssl req -x509 -newkey rsa:2048 -keyout ssl/exim.key -out ssl/exim.crt -nodes
 
 ## Connect a Client
 
-Clients connect to port 587, start TLS with STARTTLS and authenticate with AUTH PLAIN or LOGIN. Recipient and sender may be any address; the relay rewrites both (see [How It Works](#how-it-works)). Example with curl:
+Enter these values in the mail or notification settings of the client (router, NAS, web app, monitoring):
+
+| Setting | Value |
+|---|---|
+| SMTP server | the relay's host name, e.g. `notify.company.example` (must match its certificate) |
+| Port | 587 |
+| Encryption | STARTTLS (sometimes called "TLS"; not "SSL" or port 465) |
+| Authentication | on; username and password of the client from `clients` |
+| Sender address | any; the relay rewrites it |
+| Recipient | any, e.g. `root@localhost`; the relay redirects it to the client's mailbox |
+
+To test the relay from a shell:
 
 ```sh
-printf 'Subject: backup failed\n\nDetails ...\n' |
+printf 'Subject: test\n\nTest mail.\n' |
   curl --url smtp://notify.company.example:587 --ssl-reqd \
        --user 'username:secret' \
-       --mail-from root@backup01 --mail-rcpt root@localhost -T -
+       --mail-from test@localhost --mail-rcpt root@localhost -T -
 ```
 
 The relay does not block hosts after failed logins. Use fail2ban or CrowdSec for that; both can read the relay's log, which it writes to stdout.
