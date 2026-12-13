@@ -1,5 +1,11 @@
 # Exim4 Notification Mail Relay
 
+[![CI](https://github.com/trunneml/exim-notification-relay/actions/workflows/build.yaml/badge.svg?branch=main)](https://github.com/trunneml/exim-notification-relay/actions/workflows/build.yaml)
+[![Release](https://img.shields.io/github/v/release/trunneml/exim-notification-relay)](https://github.com/trunneml/exim-notification-relay/releases)
+[![Container](https://img.shields.io/badge/ghcr.io-exim--notification--relay-blue?logo=docker)](https://github.com/trunneml/exim-notification-relay/pkgs/container/exim-notification-relay)
+[![License](https://img.shields.io/github/license/trunneml/exim-notification-relay)](LICENCE)
+[![Renovate](https://img.shields.io/badge/renovate-enabled-brightgreen?logo=renovatebot)](https://github.com/renovatebot/renovate)
+
 An SMTP relay for notification mails from servers, routers and web apps. Mails of each client are redirected to one configured mailbox.
 
 Clients log in with their own password. Whatever recipient a client sets, the mail reaches only the configured mailbox; so clients need neither a real mailbox nor a recipient configuration. Only the relay holds the credentials of your mail provider. The restrictions that make the relay secure are the same ones that make it easy to operate (see [Why](#why)).
@@ -150,13 +156,24 @@ openssl req -x509 -newkey rsa:2048 -keyout ssl/exim.key -out ssl/exim.crt -nodes
 
 ## Connect a Client
 
-Clients connect to port 587, start TLS with STARTTLS and authenticate with AUTH PLAIN or LOGIN. Recipient and sender may be any address; the relay rewrites both (see [How It Works](#how-it-works)). Example with curl:
+Enter these values in the mail or notification settings of the client (router, NAS, web app, monitoring):
+
+| Setting | Value |
+|---|---|
+| SMTP server | the relay's host name, e.g. `notify.company.example` (must match its certificate) |
+| Port | 587 |
+| Encryption | STARTTLS (sometimes called "TLS"; not "SSL" or port 465) |
+| Authentication | on; username and password of the client from `clients` |
+| Sender address | any; the relay rewrites it |
+| Recipient | any, e.g. `root@localhost`; the relay redirects it to the client's mailbox |
+
+To test the relay from a shell:
 
 ```sh
-printf 'Subject: backup failed\n\nDetails ...\n' |
+printf 'Subject: test\n\nTest mail.\n' |
   curl --url smtp://notify.company.example:587 --ssl-reqd \
        --user 'username:secret' \
-       --mail-from root@backup01 --mail-rcpt root@localhost -T -
+       --mail-from test@localhost --mail-rcpt root@localhost -T -
 ```
 
 The relay does not block hosts after failed logins. Use fail2ban or CrowdSec for that; both can read the relay's log, which it writes to stdout.
