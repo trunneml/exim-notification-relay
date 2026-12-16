@@ -113,6 +113,23 @@ openssl rand -base64 24                     # random client password
 htpasswd -nBC 12 username | cut -d: -f2     # bcrypt hash; prompts for the password
 ```
 
+#### Clients File Written by a Program
+
+A program, for example a web UI, can write the `clients` file. Mount a folder instead of the single file, and set `CLIENTS_FILE` to the path inside the container:
+
+```yaml
+volumes:
+  - ./clients.d:/etc/exim/clients.d:ro
+environment:
+  CLIENTS_FILE: /etc/exim/clients.d/clients
+```
+
+The program writes a temporary file in the same folder and renames it to `clients`. The relay then reads either the old or the new file, never a half-written one, and needs no restart. A mount of the single file does not work for this: it keeps showing the old file after the rename.
+
+A client that is removed while it is connected can send at most one more mail, which reaches its configured mailbox; the relay refuses the next one.
+
+The container's `exim` user must be able to read the file. While the file is missing or not readable, logins fail with a temporary error (435).
+
 
 ### Configure Environment Variables
 
@@ -149,6 +166,9 @@ The Docker Compose setup reads these variables, for example from an `.env` file:
 
 - **RATELIMIT_CLIENT**  
   Mails per client and period, in the form `<mails>/<period>` (default `500/1h`). Above the limit the relay answers "try again later" (451).
+
+- **CLIENTS_FILE**  
+  Path of the `clients` file inside the container (default `/etc/exim/clients`). Use it to [mount a folder](#clients-file-written-by-a-program).
 
 #### Example `.env` file
 
@@ -199,7 +219,7 @@ Image tags: `X.Y.Z`, `X.Y`, `X` and `latest`, on `ghcr.io/trunneml/exim-notifica
 The version number describes the image interface, not exim:
 
 - environment variables listed above
-- mounts `/etc/exim/clients` (format above) and `/etc/exim/ssl`
+- mounts `/etc/exim/clients` or the path in `CLIENTS_FILE` (format above), and `/etc/exim/ssl`
 - port 587
 - the recipient and sender rewrite rules
 
