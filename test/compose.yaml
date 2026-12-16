@@ -34,3 +34,21 @@ services:
       - ${CERT_DIR:?}/ca.crt:/etc/ssl/certs/ca-certificates.crt:ro
     ports:
       - 127.0.0.1:587:587
+
+  # Reads the clients file from a mounted folder (CLIENTS_FILE).
+  relay-folder:
+    image: ${IMAGE:?}
+    hostname: notify.test
+    depends_on:
+      - mailpit
+    environment:
+      SMARTHOST: mailpit::1025
+      SMARTHOST_USERNAME: u
+      SMARTHOST_PASSWORD: p
+      CLIENTS_FILE: /etc/exim/clients.d/clients
+    volumes:
+      - ${CERT_DIR:?}/clients.d:/etc/exim/clients.d:ro
+      - ${CERT_DIR:?}/relay:/etc/exim/ssl:ro
+      - ${CERT_DIR:?}/ca.crt:/etc/ssl/certs/ca-certificates.crt:ro
+    ports:
+      - 127.0.0.1:588:587

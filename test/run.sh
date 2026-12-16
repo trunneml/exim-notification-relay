@@ -15,9 +15,11 @@ cleanup() {
 }
 fail() {
   echo "FAIL: $*" >&2
-  "${compose[@]}" logs relay >&2 || true
+  "${compose[@]}" logs relay relay-folder >&2 || true
   exit 1
 }
+# The clients line of user test, for another user with its own destination.
+folder_client() { sed -n "s/^test:\\(.*\\):.*/$1:\\1:$1@example.test/p" clients; }
 trap cleanup EXIT
 
 # Throwaway CA; Mailpit's certificate must match the SMARTHOST name.
@@ -32,6 +34,8 @@ openssl x509 -req -in "$CERT_DIR/mailpit.csr" -days 1 \
   -out "$CERT_DIR/mailpit/mailpit.crt" 2>/dev/null
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=notify.test \
   -keyout "$CERT_DIR/relay/exim.key" -out "$CERT_DIR/relay/exim.crt" 2>/dev/null
+mkdir "$CERT_DIR/clients.d"
+folder_client removed > "$CERT_DIR/clients.d/clients"
 chmod -R a+rX "$CERT_DIR"
 
 "${compose[@]}" up -d --quiet-pull
@@ -80,6 +84,17 @@ check rate-limit --user TEST
 sleep 2
 check count --exactly 2
 check lowercase-identity
+
+# CLIENTS_FILE in a mounted folder: the file is replaced by rename while the
+# client "removed" is connected; the client "added" can send without a restart.
+wait_for "relay-folder port" python3 checks.py smtp-up --port 588
+folder_client added > "$CERT_DIR/clients.d/new"
+chmod a+r "$CERT_DIR/clients.d/new"
+check removed-client --port 588 --folder "$CERT_DIR/clients.d"
+wait_for "mail of the removed client" python3 checks.py newest-to removed@example.test
+python3 send_mail.py --host 127.0.0.1 --port 588 --user added --password password \
+  --sender any@sender.test --to someone@foreign.test || fail "client added by rename cannot send"
+wait_for "mail of the added client" python3 checks.py newest-to added@example.test
 
 # The smarthost gets its host name as SNI, the name its certificate is verified
 # against. The output goes into a variable first: with pipefail, grep -q ending

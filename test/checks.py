@@ -7,6 +7,7 @@ Mailpit messages), so they only hold in the order run.sh calls them.
 import argparse
 import base64
 import json
+import os
 import smtplib
 import sys
 import time
@@ -23,8 +24,8 @@ def mailpit(path):
         return json.load(resp)
 
 
-def starttls_session():
-    s = smtplib.SMTP(HOST, PORT, timeout=10)
+def starttls_session(port=PORT):
+    s = smtplib.SMTP(HOST, port, timeout=10)
     s.ehlo(EHLO_NAME)
     s.starttls()
     s.ehlo(EHLO_NAME)
@@ -46,7 +47,7 @@ def login_code(user, mech, password="password"):
 
 
 def smtp_up(args):
-    smtplib.SMTP(HOST, PORT, timeout=2).quit()
+    smtplib.SMTP(HOST, args.port, timeout=2).quit()
 
 
 def count(args):
@@ -145,10 +146,33 @@ def lowercase_identity(args):
     assert sender == "test@notify.test", f"From for login TEST: {sender}"
 
 
+def removed_client(args):
+    """Replacing the clients file while a client is connected must not let a
+    mail through to the original recipient: the mail in progress goes to the
+    client's destination (run.sh checks it), the next one is refused."""
+    s = starttls_session(args.port)
+    s.login("removed", "password")
+    s.mail("any@sender.test")
+    s.rcpt("someone@foreign.test")
+    os.replace(os.path.join(args.folder, "new"), os.path.join(args.folder, "clients"))
+    code, _ = s.data("To: someone@foreign.test\nSubject: removed\n\ntest\n")
+    assert code == 250, f"mail in progress: {code}"
+    code, _ = s.mail("any@sender.test")
+    assert code == 451, f"MAIL after the client was removed: {code}"
+    s.quit()
+
+
+def newest_to(args):
+    to = [a["Address"] for a in mailpit("/messages")["messages"][0]["To"]]
+    assert to == [args.address], f"To of the newest mail: {to}"
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="check", required=True)
-    sub.add_parser("smtp-up").set_defaults(func=smtp_up)
+    u = sub.add_parser("smtp-up")
+    u.add_argument("--port", type=int, default=PORT)
+    u.set_defaults(func=smtp_up)
     c = sub.add_parser("count")
     c.add_argument("--at-least", type=int)
     c.add_argument("--exactly", type=int)
@@ -162,6 +186,13 @@ def main():
     r.add_argument("--user", required=True)
     r.set_defaults(func=rate_limit)
     sub.add_parser("lowercase-identity").set_defaults(func=lowercase_identity)
+    v = sub.add_parser("removed-client")
+    v.add_argument("--port", type=int, default=PORT)
+    v.add_argument("--folder", required=True, help="mounted folder with the files clients and new")
+    v.set_defaults(func=removed_client)
+    n = sub.add_parser("newest-to")
+    n.add_argument("address")
+    n.set_defaults(func=newest_to)
     args = p.parse_args()
     try:
         args.func(args)

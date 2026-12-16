@@ -17,6 +17,7 @@ services:
       SSL_KEY: ${SSL_KEY:-exim.key}
       SMTP_ACCEPT_MAX_PER_HOST: ${SMTP_ACCEPT_MAX_PER_HOST:-}
       RATELIMIT_CLIENT: ${RATELIMIT_CLIENT:-}
+      CLIENTS_FILE: ${CLIENTS_FILE:-}
     ports:
       - 587:587
 
