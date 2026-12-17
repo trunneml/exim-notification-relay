@@ -93,6 +93,20 @@ def login_codes(args):
         assert secs >= 0.1, f"nobody {mech}: answered in {secs:.3f} s, no bcrypt work"
 
 
+def rcpt_without_login(args):
+    """An unauthenticated RCPT is refused with the text the CrowdSec parser
+    crowdsecurity/exim-logs matches (exim.conf, acl_check_rcpt); the port is
+    the one the client connected to."""
+    s = smtplib.SMTP(HOST, PORT, timeout=5)
+    s.ehlo(EHLO_NAME)
+    s.mail("any@sender.test")
+    code, reply = s.rcpt("someone@foreign.test")
+    expected = f"SMTP AUTH is required for message submission on port {PORT}"
+    assert code == 550, f"RCPT without login: {code}"
+    assert reply.decode() == expected, f"reply: {reply!r}"
+    s.close()
+
+
 def rewrite(args):
     data = mailpit("/messages")
     total = data["total"]
@@ -179,6 +193,7 @@ def main():
     c.set_defaults(func=count)
     sub.add_parser("no-auth-without-tls").set_defaults(func=no_auth_without_tls)
     sub.add_parser("login-codes").set_defaults(func=login_codes)
+    sub.add_parser("rcpt-without-login").set_defaults(func=rcpt_without_login)
     sub.add_parser("rewrite").set_defaults(func=rewrite)
     sub.add_parser("envelope-sender").set_defaults(func=envelope_sender)
     sub.add_parser("per-host-limit").set_defaults(func=per_host_limit)

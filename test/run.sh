@@ -63,6 +63,7 @@ send() {
 check no-auth-without-tls
 
 check login-codes
+check rcpt-without-login
 
 send --password password || fail "sending failed"
 
