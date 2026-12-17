@@ -52,6 +52,14 @@ wait_for() {
   fail "timeout: $what: $out"
 }
 
+# The output goes into a variable first: with pipefail, grep -q ending the pipe
+# early would fail the check on a match.
+logged() {
+  local logs
+  logs=$("${compose[@]}" logs --no-log-prefix relay 2>&1)
+  grep -q -E "$1" <<<"$logs"
+}
+
 wait_for "relay port" python3 checks.py smtp-up
 wait_for "mailpit API" python3 checks.py count --at-least 0
 
@@ -63,6 +71,12 @@ send() {
 check no-auth-without-tls
 
 check login-codes
+check rcpt-without-login
+
+# A failed login is logged as "<name> authenticator failed for …" with the name
+# plain or login; the hub parser crowdsecurity/exim-logs matches only these.
+wait_for "failed PLAIN login in the log" logged '^[0-9-]+ [0-9:]+ plain authenticator failed for .*: 535 Incorrect authentication data'
+wait_for "failed LOGIN login in the log" logged '^[0-9-]+ [0-9:]+ login authenticator failed for .*: 535 Incorrect authentication data'
 
 send --password password || fail "sending failed"
 
