@@ -1,14 +1,14 @@
 """Checks of the mail test; test/run.sh starts the stack and calls them in order.
 
-Usage: python3 checks.py <check> [args]. Exit 0: the check passed. Non-zero:
+Usage: python3 checks.py [--port N] <check> [args]; --port is the relay's port. Exit 0: the check passed. Non-zero:
 it failed; the reason is on stderr. The checks share state (send limit,
 Mailpit messages), so they only hold in the order run.sh calls them.
 """
 import argparse
 import base64
 import json
-import os
 import smtplib
+import subprocess
 import sys
 import time
 import urllib.request
@@ -24,8 +24,8 @@ def mailpit(path):
         return json.load(resp)
 
 
-def starttls_session(port=PORT):
-    s = smtplib.SMTP(HOST, port, timeout=10)
+def starttls_session():
+    s = smtplib.SMTP(HOST, PORT, timeout=10)
     s.ehlo(EHLO_NAME)
     s.starttls()
     s.ehlo(EHLO_NAME)
@@ -47,7 +47,7 @@ def login_code(user, mech, password="password"):
 
 
 def smtp_up(args):
-    smtplib.SMTP(HOST, args.port, timeout=2).quit()
+    smtplib.SMTP(HOST, PORT, timeout=2).quit()
 
 
 def count(args):
@@ -160,15 +160,21 @@ def lowercase_identity(args):
     assert sender == "test@notify.test", f"From for login TEST: {sender}"
 
 
+def login_code_check(args):
+    for mech in ("PLAIN", "LOGIN"):
+        code, _ = login_code(args.user, mech)
+        assert code == args.expect, f"{args.user} {mech}: {code}"
+
+
 def removed_client(args):
-    """Replacing the clients file while a client is connected must not let a
-    mail through to the original recipient: the mail in progress goes to the
+    """Removing the client "removed" while it is connected must not let a mail
+    through to the original recipient: the mail in progress goes to the
     client's destination (run.sh checks it), the next one is refused."""
-    s = starttls_session(args.port)
+    s = starttls_session()
     s.login("removed", "password")
     s.mail("any@sender.test")
     s.rcpt("someone@foreign.test")
-    os.replace(os.path.join(args.folder, "new"), os.path.join(args.folder, "clients"))
+    subprocess.run(args.remove, shell=True, check=True)
     code, _ = s.data("To: someone@foreign.test\nSubject: removed\n\ntest\n")
     assert code == 250, f"mail in progress: {code}"
     code, _ = s.mail("any@sender.test")
@@ -182,17 +188,21 @@ def newest_to(args):
 
 
 def main():
+    global PORT
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("--port", type=int, default=PORT)
     sub = p.add_subparsers(dest="check", required=True)
-    u = sub.add_parser("smtp-up")
-    u.add_argument("--port", type=int, default=PORT)
-    u.set_defaults(func=smtp_up)
+    sub.add_parser("smtp-up").set_defaults(func=smtp_up)
     c = sub.add_parser("count")
     c.add_argument("--at-least", type=int)
     c.add_argument("--exactly", type=int)
     c.set_defaults(func=count)
     sub.add_parser("no-auth-without-tls").set_defaults(func=no_auth_without_tls)
     sub.add_parser("login-codes").set_defaults(func=login_codes)
+    lc = sub.add_parser("login-code", help="PLAIN and LOGIN give this code")
+    lc.add_argument("--user", required=True)
+    lc.add_argument("--expect", type=int, required=True)
+    lc.set_defaults(func=login_code_check)
     sub.add_parser("rcpt-without-login").set_defaults(func=rcpt_without_login)
     sub.add_parser("rewrite").set_defaults(func=rewrite)
     sub.add_parser("envelope-sender").set_defaults(func=envelope_sender)
@@ -202,13 +212,13 @@ def main():
     r.set_defaults(func=rate_limit)
     sub.add_parser("lowercase-identity").set_defaults(func=lowercase_identity)
     v = sub.add_parser("removed-client")
-    v.add_argument("--port", type=int, default=PORT)
-    v.add_argument("--folder", required=True, help="mounted folder with the files clients and new")
+    v.add_argument("--remove", required=True, help="shell command that removes the client")
     v.set_defaults(func=removed_client)
     n = sub.add_parser("newest-to")
     n.add_argument("address")
     n.set_defaults(func=newest_to)
     args = p.parse_args()
+    PORT = args.port
     try:
         args.func(args)
     except AssertionError as e:
