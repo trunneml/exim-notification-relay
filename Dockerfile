@@ -22,6 +22,7 @@ RUN apk --no-cache add exim tini && \
     chmod 0755 /usr/sbin/exim
 
 COPY exim.conf /etc/exim/exim.conf
+COPY --chmod=0755 exim-wrapper.sh /usr/local/bin/exim
 
 # Regardless of the permissions of the original `exim.conf` file in the build context,
 # ensure that the `/etc/exim/exim.conf` configuration file is not writable by the Exim user.

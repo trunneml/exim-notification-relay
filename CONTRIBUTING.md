@@ -16,7 +16,7 @@ docker build -t exim-notification-relay:test . && test/run.sh
 
 ## Releases
 
-A release is built automatically when a change to `Dockerfile`, `exim.conf`, `docker-compose.yaml` or `.github/workflows/build.yaml` reaches `main`, after the mail test (`test/run.sh`) passed on the image. The bump comes from the conventional commit subject (`feat:`, `fix:`, `feat!:`); which change needs which bump is in [README.md](README.md#releases-and-versions).
+A release is built automatically when a change to `Dockerfile`, `exim.conf`, `exim-wrapper.sh`, `docker-compose.yaml` or `.github/workflows/build.yaml` reaches `main`, after the mail test (`test/run.sh`) passed on the image. The bump comes from the conventional commit subject (`feat:`, `fix:`, `feat!:`); which change needs which bump is in [README.md](README.md#releases-and-versions).
 
 ## Dependency Updates
 

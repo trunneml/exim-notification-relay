@@ -23,9 +23,12 @@ services:
     environment:
       SMARTHOST: mailpit::1025
       SMARTHOST_USERNAME: u
-      SMARTHOST_PASSWORD: p
       SMTP_ACCEPT_MAX_PER_HOST: "2"
       RATELIMIT_CLIENT: "2/1h"
+    # The smarthost password only as a Docker secret; relay-folder gets it as
+    # an environment variable.
+    secrets:
+      - SMARTHOST_PASSWORD
     volumes:
       - ./clients:/etc/exim/clients:ro
       - ${CERT_DIR:?}/relay:/etc/exim/ssl:ro
@@ -52,3 +55,7 @@ services:
       - ${CERT_DIR:?}/ca.crt:/etc/ssl/certs/ca-certificates.crt:ro
     ports:
       - 127.0.0.1:588:587
+
+secrets:
+  SMARTHOST_PASSWORD:
+    file: ${CERT_DIR:?}/smarthost_password

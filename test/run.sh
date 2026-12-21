@@ -34,6 +34,7 @@ openssl x509 -req -in "$CERT_DIR/mailpit.csr" -days 1 \
   -out "$CERT_DIR/mailpit/mailpit.crt" 2>/dev/null
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=notify.test \
   -keyout "$CERT_DIR/relay/exim.key" -out "$CERT_DIR/relay/exim.crt" 2>/dev/null
+printf p > "$CERT_DIR/smarthost_password"
 mkdir "$CERT_DIR/clients.d"
 folder_client removed > "$CERT_DIR/clients.d/clients"
 chmod -R a+rX "$CERT_DIR"
@@ -83,6 +84,9 @@ send --password password || fail "sending failed"
 wait_for "first mail" python3 checks.py count --at-least 1
 
 check rewrite
+# The daemon logs in to the smarthost with the password from the secret.
+log=$("${compose[@]}" logs relay)
+grep -q '=> dest@example.test .* A=smarthost_' <<<"$log" || fail "delivery without smarthost login"
 check envelope-sender
 check per-host-limit
 
@@ -116,6 +120,9 @@ wait_for "mail of the added client" python3 checks.py newest-to added@example.te
 debug=$(printf 'Subject: sni\n\nsni check\n' |
   "${compose[@]}" exec -T relay exim -d+tls -odf -f any@sender.test dest@example.test 2>&1) || true
 grep -q '^Setting TLS SNI "mailpit"$' <<<"$debug" || fail "SNI check failed"
+# An exim started with docker exec also gets the password from the secret.
+grep -q '=> dest@example.test .* A=smarthost_' <<<"$debug" ||
+  fail "delivery started with docker exec without smarthost login"
 
 # An IP address is no valid SNI name: with an IP smarthost the relay sends none.
 # The delivery defers on the certificate name check; the mail stays queued.

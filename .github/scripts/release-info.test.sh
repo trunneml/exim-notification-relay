@@ -74,6 +74,11 @@ expect "chore on input" "release=true
 version=1.2.4
 previous=v1.2.3"
 
+new_repo v1.2.3; change exim-wrapper.sh -m "fix: x"
+expect "wrapper is input" "release=true
+version=1.2.4
+previous=v1.2.3"
+
 new_repo v1.2.3; change docker-compose.yaml -m "fix: x"
 expect "compose is input" "release=true
 version=1.2.4
