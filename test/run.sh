@@ -106,16 +106,28 @@ sleep 2
 check count --exactly 2
 check lowercase-identity
 
-# Trusted recipients pass; the others become the destination. Friend@Example.TEST:
-# the match ignores case. x@sub.trusted.test: @trusted.test is that domain only.
-python3 send_mail.py --host 127.0.0.1 --port 587 --user trusted --password password \
-  --sender any@sender.test --to Friend@Example.TEST --to anyone@trusted.test \
-  --to x@sub.trusted.test --to someone@foreign.test || fail "trusted client cannot send"
+# Trusted recipients keep their address, the others become the destination.
+# Friend@Example.TEST: case is ignored. a@b.trusted.test: *.trusted.test covers
+# subdomains. x@evil-trusted.test: not a subdomain of trusted.test.
+send_trusted() {
+  python3 send_mail.py --host 127.0.0.1 --port 587 --user trusted --password password \
+    --sender any@sender.test "$@" || fail "trusted client cannot send"
+}
+send_trusted --to Friend@Example.TEST --to anyone@trusted.test --to a@b.trusted.test \
+  --to x@evil-trusted.test --to someone@foreign.test
 wait_for "mail with trusted recipients" python3 checks.py newest-recipients \
-  friend@example.test anyone@trusted.test trusted-dest@example.test
-python3 send_mail.py --host 127.0.0.1 --port 587 --user trusted --password password \
-  --sender any@sender.test --to friend@example.test || fail "trusted client cannot send"
+  friend@example.test anyone@trusted.test a@b.trusted.test trusted-dest@example.test
+# Only trusted recipients: no copy to the destination, and a trusted address as
+# sender is rewritten.
+send_trusted --sender friend@example.test --to Friend@Example.TEST
 wait_for "mail to a trusted recipient only" python3 checks.py newest-recipients friend@example.test
+check newest-sender trusted@notify.test
+# * keeps every recipient.
+python3 send_mail.py --host 127.0.0.1 --port 587 --user everything --password password \
+  --sender any@sender.test --to someone@foreign.test --to Friend@Example.TEST \
+  || fail "client with * cannot send"
+wait_for "mail of a client with *" python3 checks.py newest-recipients \
+  someone@foreign.test friend@example.test
 
 # CLIENTS_FILE in a mounted folder: the file is replaced by rename while the
 # client "removed" is connected; the client "added" can send without a restart.

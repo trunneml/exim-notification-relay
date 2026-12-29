@@ -35,7 +35,7 @@ The relay restricts what a client can do. Each restriction also removes an opera
 | Restriction | Operations effect |
 |---|---|
 | Every recipient is rewritten to the client's destination, except the client's trusted recipients | No recipient configuration per application; a built-in `root@localhost` still reaches the admin; a misconfigured application cannot mail real people |
-| One destination per client, plus its trusted recipients | A leaked client password reaches these mailboxes; the relay mails no one else, so it cannot be used to send spam |
+| One destination per client, plus its trusted recipients | A leaked client password reaches these mailboxes; unless the list holds `*`, the relay mails no one else, so it cannot be used to send spam |
 | Only the relay knows the smarthost credentials | The real mailbox password is stored on one host, not on every server |
 | One password per client | Revoke or rotate one client by changing one line in `clients` |
 | Sender is rewritten to `<username>@<MAILNAME>` | The sender names the client; all mails come from one domain, which SPF and DMARC can permit |
@@ -46,7 +46,7 @@ Typical clients:
 - devices with a mail push function, such as routers (FRITZ!Box), NAS and printers
 - web applications operated for oneself, such as WordPress or Paperless-ngx: update notices, error reports, password resets of the operator
 
-All mails of a client reach its destination, except mails to its [trusted recipients](#trusted-recipients), for example the users of a web application that you operate for your own team. A client that mails the public, for example user registrations of a public WordPress site, needs a regular mail account instead.
+All mails of a client reach its destination, except mails to its [trusted recipients](#trusted-recipients), for example the team members of a web application. A web application that must mail the public, for example the password resets of a WordPress site, can trust `*`; it is then no longer restricted. A public site with many mails needs a regular mail account instead.
 
 
 ## How It Works
@@ -104,15 +104,6 @@ username:password-hash:destination-email-address[:trusted-recipients]
 
 The destination is exactly one address with local part and domain; a line without one cannot log in.
 
-#### Trusted Recipients
-
-The optional last field lists recipients that keep their address; every other recipient of the client becomes the destination. An entry is a single address (`friend@example.com`) or `@domain` (every address in that domain); entries are separated by commas, for example `friend@example.com,@team.example.com`.
-
-- The match ignores case. `@team.example.com` does not include `sub.team.example.com`.
-- An entry cannot contain `:`.
-- List only addresses and domains that you control. Whoever has the client's password can mail them, with the client's sender address and any text.
-- The send limit counts mails, not recipients.
-
 User names are not case-sensitive; the sender uses the lower-case name.
 
 The password hash is a crypt hash, for example bcrypt. Use a random password per client and bcrypt cost 12 (about 0.2 s per login). Unknown user names cost the same cost 12 work (`DUMMY_HASH` in exim.conf), so a client with another cost answers at another speed and shows that it exists:
@@ -121,6 +112,25 @@ The password hash is a crypt hash, for example bcrypt. Use a random password per
 openssl rand -base64 24                     # random client password
 htpasswd -nBC 12 username | cut -d: -f2     # bcrypt hash; prompts for the password
 ```
+
+#### Trusted Recipients
+
+The optional last field of a client lists recipients that keep their address; every other recipient of the client becomes the destination. The field is a comma-separated list, for example `friend@example.com,example.org,*.example.org`.
+
+| Entry | Matches |
+|---|---|
+| `friend@example.com` | that address |
+| `example.com` | that domain, not its subdomains |
+| `*.example.com` | its subdomains, not the domain itself; for both, list `example.com,*.example.com` |
+| `*` | every address (see below) |
+
+- Case is ignored. An entry cannot contain `:`.
+- The list is configuration, not user input. Exim reads it as an address list and evaluates every item, so it accepts more than the table (a regex that starts with `^`, a lookup). Only the administrator writes it.
+- List only addresses and domains that you control. Whoever has the client's password can mail them, with the client's sender address and any text.
+- Only the recipients change. The sender is always `<username>@<MAILNAME>`, also when its address is in the list.
+- The send limit counts mails, not recipients.
+
+**`*` removes the restriction.** A client with `*` can mail anyone, and whoever has its password can send spam through the relay for that client, within the send limit. The destination is then only needed to log in. Use `*` only for an application that must mail the public, for example the password reset mails of a WordPress site.
 
 #### Clients File Written by a Program
 
