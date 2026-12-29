@@ -163,7 +163,7 @@ GRANT SELECT ON relay_clients TO relay;
 - `username`: lower-case and unique; the relay compares the lower-case login name.
 - `password_hash`: a crypt hash as in the `clients` file (bcrypt cost 12), not the password format of a web framework such as Django.
 - `destination`: exactly one address, as in the `clients` file.
-- `trusted_recipients` (optional): the [trusted recipients](#trusted-recipients) as in the `clients` file. NULL means none, and a view without the column works.
+- `trusted_recipients`: the [trusted recipients](#trusted-recipients) as in the `clients` file. NULL means none. The column is required: while the view lacks it, every login fails with a temporary error (435), and the log names the column.
 
 The relay reads the connection from a libpq [service file](https://www.postgresql.org/docs/current/libpq-pgservice.html), for example a Docker secret. Its section is named `relay` (`PGSERVICE`):
 
