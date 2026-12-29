@@ -145,7 +145,7 @@ With `CLIENTS_SOURCE=pgsql`, the relay reads the clients from the view `relay_cl
 
 ```sql
 CREATE VIEW relay_clients AS
-  SELECT username, password_hash, destination FROM clients;  -- your table
+  SELECT username, password_hash, destination, trusted_recipients FROM clients;  -- your table
 CREATE ROLE relay LOGIN PASSWORD '...';
 GRANT SELECT ON relay_clients TO relay;
 ```
@@ -153,6 +153,7 @@ GRANT SELECT ON relay_clients TO relay;
 - `username`: lower-case and unique; the relay compares the lower-case login name.
 - `password_hash`: a crypt hash as in the `clients` file (bcrypt cost 12), not the password format of a web framework such as Django.
 - `destination`: exactly one address, as in the `clients` file.
+- `trusted_recipients` (optional): the [trusted recipients](#trusted-recipients) as in the `clients` file. NULL means none, and a view without the column works.
 
 The relay reads the connection from a libpq [service file](https://www.postgresql.org/docs/current/libpq-pgservice.html), for example a Docker secret. Its section is named `relay` (`PGSERVICE`):
 

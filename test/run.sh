@@ -141,6 +141,23 @@ python3 send_mail.py --host 127.0.0.1 --port 589 --user TEST --password password
 wait_for "mail of a client from the view" python3 checks.py newest-to dest@example.test
 check --port 589 removed-client --remove "docker compose -f compose.yaml exec -T postgres psql -qU postgres relay -c \"DELETE FROM clients WHERE username = 'removed'\""
 wait_for "mail of the client removed from the view" python3 checks.py newest-to removed@example.test
+# Trusted recipients from the view. A view without the column (the first view
+# of the relay) rewrites every recipient; with the column, the list applies and
+# a NULL list rewrites every recipient.
+send_pgsql() {
+  python3 send_mail.py --host 127.0.0.1 --port 589 --password password \
+    --sender any@sender.test --to friend@example.test --to someone@foreign.test \
+    "$@" || fail "client from the view cannot send"
+}
+send_pgsql --user trusted
+wait_for "mail of a view without the column" python3 checks.py newest-recipients trusted-dest@example.test
+"${compose[@]}" exec -T postgres psql -qU postgres relay -c \
+  "CREATE OR REPLACE VIEW relay_clients AS SELECT username, password_hash, destination, trusted_recipients FROM clients"
+send_pgsql --user trusted
+wait_for "mail with trusted recipients from the view" python3 checks.py newest-recipients \
+  friend@example.test trusted-dest@example.test
+send_pgsql --user test
+wait_for "mail of a client without trusted recipients" python3 checks.py newest-recipients dest@example.test
 # verify-full is the default: a host name the certificate does not hold is refused.
 debug=$("${compose[@]}" exec -T -e PGSERVICE=wrong-name relay-pgsql \
   exim -be '${lookup pgsql,servers=/// {SELECT 1}}' 2>&1) || true
