@@ -106,6 +106,17 @@ sleep 2
 check count --exactly 2
 check lowercase-identity
 
+# Trusted recipients pass; the others become the destination. Friend@Example.TEST:
+# the match ignores case. x@sub.trusted.test: @trusted.test is that domain only.
+python3 send_mail.py --host 127.0.0.1 --port 587 --user trusted --password password \
+  --sender any@sender.test --to Friend@Example.TEST --to anyone@trusted.test \
+  --to x@sub.trusted.test --to someone@foreign.test || fail "trusted client cannot send"
+wait_for "mail with trusted recipients" python3 checks.py newest-recipients \
+  friend@example.test anyone@trusted.test trusted-dest@example.test
+python3 send_mail.py --host 127.0.0.1 --port 587 --user trusted --password password \
+  --sender any@sender.test --to friend@example.test || fail "trusted client cannot send"
+wait_for "mail to a trusted recipient only" python3 checks.py newest-recipients friend@example.test
+
 # CLIENTS_FILE in a mounted folder: the file is replaced by rename while the
 # client "removed" is connected; the client "added" can send without a restart.
 wait_for "relay-folder port" python3 checks.py --port 588 smtp-up

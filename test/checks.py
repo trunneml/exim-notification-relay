@@ -187,6 +187,15 @@ def newest_to(args):
     assert to == [args.address], f"To of the newest mail: {to}"
 
 
+def newest_recipients(args):
+    """The newest mail goes to exactly these addresses (case ignored). Mailpit
+    lists envelope recipients that are not in the headers as Bcc."""
+    msg = mailpit("/messages")["messages"][0]
+    got = {a["Address"].lower() for k in ("To", "Cc", "Bcc") for a in msg[k] or []}
+    want = {a.lower() for a in args.address}
+    assert got == want, f"recipients of the newest mail: {sorted(got)}, expected {sorted(want)}"
+
+
 def main():
     global PORT
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -217,6 +226,9 @@ def main():
     n = sub.add_parser("newest-to")
     n.add_argument("address")
     n.set_defaults(func=newest_to)
+    nr = sub.add_parser("newest-recipients")
+    nr.add_argument("address", nargs="+")
+    nr.set_defaults(func=newest_recipients)
     args = p.parse_args()
     PORT = args.port
     try:
