@@ -15,7 +15,7 @@ cleanup() {
 }
 fail() {
   echo "FAIL: $*" >&2
-  "${compose[@]}" logs relay relay-folder >&2 || true
+  "${compose[@]}" logs relay relay-folder relay-pgsql >&2 || true
   exit 1
 }
 # The clients line of user test, for another user with its own destination.
@@ -34,6 +34,13 @@ openssl x509 -req -in "$CERT_DIR/mailpit.csr" -days 1 \
   -out "$CERT_DIR/mailpit/mailpit.crt" 2>/dev/null
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=notify.test \
   -keyout "$CERT_DIR/relay/exim.key" -out "$CERT_DIR/relay/exim.crt" 2>/dev/null
+mkdir "$CERT_DIR/postgres"
+openssl req -newkey rsa:2048 -nodes -subj /CN=postgres \
+  -keyout "$CERT_DIR/postgres/postgres.key" -out "$CERT_DIR/postgres.csr" 2>/dev/null
+openssl x509 -req -in "$CERT_DIR/postgres.csr" -days 1 \
+  -CA "$CERT_DIR/ca.crt" -CAkey "$CERT_DIR/ca.key" -CAcreateserial \
+  -extfile <(printf 'subjectAltName=DNS:postgres') \
+  -out "$CERT_DIR/postgres/postgres.crt" 2>/dev/null
 mkdir "$CERT_DIR/clients.d"
 folder_client removed > "$CERT_DIR/clients.d/clients"
 chmod -R a+rX "$CERT_DIR"
@@ -101,14 +108,36 @@ check lowercase-identity
 
 # CLIENTS_FILE in a mounted folder: the file is replaced by rename while the
 # client "removed" is connected; the client "added" can send without a restart.
-wait_for "relay-folder port" python3 checks.py smtp-up --port 588
+wait_for "relay-folder port" python3 checks.py --port 588 smtp-up
 folder_client added > "$CERT_DIR/clients.d/new"
 chmod a+r "$CERT_DIR/clients.d/new"
-check removed-client --port 588 --folder "$CERT_DIR/clients.d"
+check --port 588 removed-client --remove "mv $CERT_DIR/clients.d/new $CERT_DIR/clients.d/clients"
 wait_for "mail of the removed client" python3 checks.py newest-to removed@example.test
 python3 send_mail.py --host 127.0.0.1 --port 588 --user added --password password \
   --sender any@sender.test --to someone@foreign.test || fail "client added by rename cannot send"
 wait_for "mail of the added client" python3 checks.py newest-to added@example.test
+# The clients file is missing: a temporary error, not a wrong password.
+mv "$CERT_DIR/clients.d/clients" "$CERT_DIR/clients.d/away"
+check --port 588 login-code --user added --expect 435
+
+# CLIENTS_SOURCE=pgsql: the clients come from the view relay_clients, over TLS
+# with a verified certificate.
+wait_for "relay-pgsql login" python3 checks.py --port 589 login-code --user test --expect 235
+check --port 589 login-codes
+check --port 589 login-code --user "x' or '1'='1" --expect 535
+python3 send_mail.py --host 127.0.0.1 --port 589 --user TEST --password password \
+  --sender any@sender.test --to someone@foreign.test || fail "client from the view cannot send"
+wait_for "mail of a client from the view" python3 checks.py newest-to dest@example.test
+check --port 589 removed-client --remove "docker compose -f compose.yaml exec -T postgres psql -qU postgres relay -c \"DELETE FROM clients WHERE username = 'removed'\""
+wait_for "mail of the client removed from the view" python3 checks.py newest-to removed@example.test
+# verify-full is the default: a host name the certificate does not hold is refused.
+debug=$("${compose[@]}" exec -T -e PGSERVICE=wrong-name relay-pgsql \
+  exim -be '${lookup pgsql,servers=/// {SELECT 1}}' 2>&1) || true
+grep -q 'does not match host name' <<<"$debug" || fail "verify-full not in force: $debug"
+# An unknown CLIENTS_SOURCE is an error, not the file.
+debug=$("${compose[@]}" exec -T -e CLIENTS_SOURCE=postgres relay \
+  exim -be 'MAIL_CLIENT' 2>&1) || true
+grep -q 'CLIENTS_SOURCE must be file or pgsql' <<<"$debug" || fail "unknown CLIENTS_SOURCE: $debug"
 
 # The smarthost gets its host name as SNI, the name its certificate is verified
 # against. The output goes into a variable first: with pipefail, grep -q ending
@@ -126,5 +155,11 @@ debug=$(printf 'Subject: sni ip\n\nsni ip check\n' |
     exim -d+tls -odf -f any@sender.test dest@example.test 2>&1) || true
 grep -q 'Calling SSL_connect' <<<"$debug" || fail "SNI with IP check: no TLS handshake"
 ! grep -q '^Setting TLS SNI' <<<"$debug" || fail "SNI with IP check failed"
+
+# PostgreSQL not reachable: a temporary error, with the reason in the log.
+"${compose[@]}" stop -t 1 postgres >/dev/null 2>&1
+check --port 589 login-code --user test --expect 435
+logs=$("${compose[@]}" logs --no-log-prefix relay-pgsql 2>&1)
+grep -q 'PGSQL connection failed' <<<"$logs" || fail "no PostgreSQL error in the log"
 
 echo "PASS"

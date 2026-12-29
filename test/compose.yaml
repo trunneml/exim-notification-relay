@@ -52,3 +52,55 @@ services:
       - ${CERT_DIR:?}/ca.crt:/etc/ssl/certs/ca-certificates.crt:ro
     ports:
       - 127.0.0.1:588:587
+
+  # TLS with a certificate for "postgres" from the throwaway CA. PostgreSQL
+  # refuses a key that others can read, so the key is copied with mode 600.
+  postgres:
+    image: docker.io/postgres:17.12-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: relay
+    command: >-
+      sh -c 'install -o postgres -m 600 /certs/postgres.key /tmp/server.key &&
+      exec docker-entrypoint.sh postgres -c ssl=on
+      -c ssl_cert_file=/certs/postgres.crt -c ssl_key_file=/tmp/server.key'
+    volumes:
+      - ${CERT_DIR:?}/postgres:/certs:ro
+      - ./pgsql-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    # Over TCP: during the init SQL the server listens only on its socket.
+    healthcheck:
+      test: pg_isready -h 127.0.0.1 -U postgres
+      interval: 1s
+      retries: 60
+    networks:
+      default:
+        aliases:
+          - postgres-alias
+
+  # Reads the clients from the view relay_clients (CLIENTS_SOURCE=pgsql), with
+  # the default PGSSLMODE verify-full.
+  relay-pgsql:
+    image: ${IMAGE:?}
+    hostname: notify.test
+    depends_on:
+      mailpit:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+    environment:
+      SMARTHOST: mailpit::1025
+      SMARTHOST_USERNAME: u
+      SMARTHOST_PASSWORD: p
+      CLIENTS_SOURCE: pgsql
+      PGSERVICEFILE: /run/secrets/pg_service
+    secrets:
+      - pg_service
+    volumes:
+      - ${CERT_DIR:?}/relay:/etc/exim/ssl:ro
+      - ${CERT_DIR:?}/ca.crt:/etc/ssl/certs/ca-certificates.crt:ro
+    ports:
+      - 127.0.0.1:589:587
+
+secrets:
+  pg_service:
+    file: ./pg_service.conf

@@ -130,6 +130,50 @@ A client that is removed while it is connected can send at most one more mail, w
 
 The container's `exim` user must be able to read the file. While the file is missing or not readable, logins fail with a temporary error (435).
 
+#### Clients in PostgreSQL
+
+With `CLIENTS_SOURCE=pgsql`, the relay reads the clients from the view `relay_clients` in a PostgreSQL database, so several relays on different hosts can share them. The view has the fields of a `clients` line:
+
+```sql
+CREATE VIEW relay_clients AS
+  SELECT username, password_hash, destination FROM clients;  -- your table
+CREATE ROLE relay LOGIN PASSWORD '...';
+GRANT SELECT ON relay_clients TO relay;
+```
+
+- `username`: lower-case and unique; the relay compares the lower-case login name.
+- `password_hash`: a crypt hash as in the `clients` file (bcrypt cost 12), not the password format of a web framework such as Django.
+- `destination`: exactly one address, as in the `clients` file.
+
+The relay reads the connection from a libpq [service file](https://www.postgresql.org/docs/current/libpq-pgservice.html), for example a Docker secret. Its section is named `relay` (`PGSERVICE`):
+
+```ini
+[relay]
+host=db.example
+dbname=relay
+user=relay
+password=...
+sslrootcert=system
+```
+
+```yaml
+services:
+  exim4relay:
+    environment:
+      CLIENTS_SOURCE: pgsql
+      PGSERVICEFILE: /run/secrets/pg_service
+    secrets: [pg_service]
+secrets:
+  pg_service:
+    file: ./pg_service.conf
+```
+
+The relay verifies the database's certificate (`PGSSLMODE=verify-full`), because a database it cannot verify could send mails to any destination. `sslrootcert=system` trusts the CA bundle of the image; for a private CA, give the path of its certificate. A database in an isolated network without TLS needs `sslmode=disable` in the service file, in place of `sslrootcert`: libpq refuses `sslmode=disable` together with `sslrootcert=system`.
+
+While the database is not reachable, logins fail with a temporary error (435) and mails with 451. The relay keeps no copy of the clients, so a removed client cannot log in during an outage. A client that is removed while it is connected behaves as with the file.
+
+Every SMTP connection opens its own database connection, up to 100 at a time (the relay's connection limit). The PostgreSQL default `max_connections` is also 100, shared with all other users of the server.
+
 
 ### Configure Environment Variables
 
@@ -167,8 +211,20 @@ The Docker Compose setup reads these variables, for example from an `.env` file:
 - **RATELIMIT_CLIENT**  
   Mails per client and period, in the form `<mails>/<period>` (default `500/1h`). Above the limit the relay answers "try again later" (451).
 
+- **CLIENTS_SOURCE**  
+  Where the relay reads the clients: `file` (default) or `pgsql` ([PostgreSQL](#clients-in-postgresql)). Any other value fails every login with a temporary error (435).
+
 - **CLIENTS_FILE**  
   Path of the `clients` file inside the container (default `/etc/exim/clients`). Use it to [mount a folder](#clients-file-written-by-a-program).
+
+- **PGSERVICEFILE**  
+  Path of the libpq service file inside the container, for `CLIENTS_SOURCE=pgsql`.
+
+- **PGSERVICE**  
+  Section of the service file (default `relay`).
+
+- **PGSSLMODE**  
+  TLS to the database (default `verify-full`). A setting in the service file overrides it. The relay passes the other libpq variables (`PG…`) to libpq as well.
 
 #### Example `.env` file
 
@@ -220,6 +276,7 @@ The version number describes the image interface, not exim:
 
 - environment variables listed above
 - mounts `/etc/exim/clients` or the path in `CLIENTS_FILE` (format above), and `/etc/exim/ssl`
+- the view `relay_clients` and its fields, for `CLIENTS_SOURCE=pgsql`
 - port 587
 - the recipient and sender rewrite rules
 
