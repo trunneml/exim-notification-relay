@@ -106,6 +106,29 @@ sleep 2
 check count --exactly 2
 check lowercase-identity
 
+# Trusted recipients keep their address, the others become the destination.
+# Friend@Example.TEST: case is ignored. a@b.trusted.test: *.trusted.test covers
+# subdomains. x@evil-trusted.test: not a subdomain of trusted.test.
+send_trusted() {
+  python3 send_mail.py --host 127.0.0.1 --port 587 --user trusted --password password \
+    --sender any@sender.test "$@" || fail "trusted client cannot send"
+}
+send_trusted --to Friend@Example.TEST --to anyone@trusted.test --to a@b.trusted.test \
+  --to x@evil-trusted.test --to someone@foreign.test
+wait_for "mail with trusted recipients" python3 checks.py newest-recipients \
+  friend@example.test anyone@trusted.test a@b.trusted.test trusted-dest@example.test
+# Only trusted recipients: no copy to the destination, and a trusted address as
+# sender is rewritten.
+send_trusted --sender friend@example.test --to Friend@Example.TEST
+wait_for "mail to a trusted recipient only" python3 checks.py newest-recipients friend@example.test
+check newest-sender trusted@notify.test
+# * keeps every recipient.
+python3 send_mail.py --host 127.0.0.1 --port 587 --user everything --password password \
+  --sender any@sender.test --to someone@foreign.test --to Friend@Example.TEST \
+  || fail "client with * cannot send"
+wait_for "mail of a client with *" python3 checks.py newest-recipients \
+  someone@foreign.test friend@example.test
+
 # CLIENTS_FILE in a mounted folder: the file is replaced by rename while the
 # client "removed" is connected; the client "added" can send without a restart.
 wait_for "relay-folder port" python3 checks.py --port 588 smtp-up
@@ -130,6 +153,24 @@ python3 send_mail.py --host 127.0.0.1 --port 589 --user TEST --password password
 wait_for "mail of a client from the view" python3 checks.py newest-to dest@example.test
 check --port 589 removed-client --remove "docker compose -f compose.yaml exec -T postgres psql -qU postgres relay -c \"DELETE FROM clients WHERE username = 'removed'\""
 wait_for "mail of the client removed from the view" python3 checks.py newest-to removed@example.test
+# Trusted recipients from the view; a NULL list rewrites every recipient.
+send_pgsql() {
+  python3 send_mail.py --host 127.0.0.1 --port 589 --password password \
+    --sender any@sender.test --to friend@example.test --to someone@foreign.test \
+    "$@" || fail "client from the view cannot send"
+}
+send_pgsql --user trusted
+wait_for "mail with trusted recipients from the view" python3 checks.py newest-recipients \
+  friend@example.test trusted-dest@example.test
+send_pgsql --user test
+wait_for "mail of a client without trusted recipients" python3 checks.py newest-recipients dest@example.test
+# The view needs the column: without it every login fails with a temporary
+# error, and the log names the column.
+"${compose[@]}" exec -T postgres psql -qU postgres relay -c \
+  "DROP VIEW relay_clients; CREATE VIEW relay_clients AS SELECT username, password_hash, destination FROM clients; GRANT SELECT ON relay_clients TO relay"
+check --port 589 login-code --user test --expect 435
+logs=$("${compose[@]}" logs --no-log-prefix relay-pgsql 2>&1)
+grep -q 'trusted_recipients' <<<"$logs" || fail "no column error in the log"
 # verify-full is the default: a host name the certificate does not hold is refused.
 debug=$("${compose[@]}" exec -T -e PGSERVICE=wrong-name relay-pgsql \
   exim -be '${lookup pgsql,servers=/// {SELECT 1}}' 2>&1) || true

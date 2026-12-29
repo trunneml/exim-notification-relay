@@ -8,7 +8,7 @@
 
 An SMTP relay for notification mails from servers, routers and web apps. Mails of each client are redirected to one configured mailbox.
 
-Clients log in with their own password. Whatever recipient a client sets, the mail reaches only the configured mailbox; so clients need neither a real mailbox nor a recipient configuration. Only the relay holds the credentials of your mail provider. The restrictions that make the relay secure are the same ones that make it easy to operate (see [Why](#why)).
+Clients log in with their own password. Whatever recipient a client sets, the mail reaches only the configured mailbox and the client's trusted recipients, if it has any; so clients need neither a real mailbox nor a recipient configuration. Only the relay holds the credentials of your mail provider. The restrictions that make the relay secure are the same ones that make it easy to operate (see [Why](#why)).
 
 ```mermaid
 flowchart LR
@@ -34,8 +34,8 @@ The relay restricts what a client can do. Each restriction also removes an opera
 
 | Restriction | Operations effect |
 |---|---|
-| Every recipient is rewritten to the client's destination | No recipient configuration per application; a built-in `root@localhost` still reaches the admin; a misconfigured application cannot mail real people |
-| One destination per client | A leaked client password reaches one admin mailbox; the relay cannot be used to send spam |
+| Every recipient is rewritten to the client's destination, except the client's trusted recipients | No recipient configuration per application; a built-in `root@localhost` still reaches the admin; a misconfigured application cannot mail real people |
+| One destination per client, plus its trusted recipients | A leaked client password reaches these mailboxes; unless the list holds `*`, the relay mails no one else, so it cannot be used to send spam |
 | Only the relay knows the smarthost credentials | The real mailbox password is stored on one host, not on every server |
 | One password per client | Revoke or rotate one client by changing one line in `clients` |
 | Sender is rewritten to `<username>@<MAILNAME>` | The sender names the client; all mails come from one domain, which SPF and DMARC can permit |
@@ -46,7 +46,7 @@ Typical clients:
 - devices with a mail push function, such as routers (FRITZ!Box), NAS and printers
 - web applications operated for oneself, such as WordPress or Paperless-ngx: update notices, error reports, password resets of the operator
 
-All mails of a client reach its one destination. A client that mails other people, for example user registrations of a public WordPress site, needs a regular mail account instead.
+All mails of a client reach its destination, except mails to its [trusted recipients](#trusted-recipients), for example the team members of a web application. A web application that must mail the public, for example the password resets of a WordPress site, can trust `*`; it is then no longer restricted. A public site with many mails needs a regular mail account instead.
 
 
 ## How It Works
@@ -65,8 +65,8 @@ sequenceDiagram
 ```
 
 - Each client authenticates with its own username and password from `clients`.
-- Mails of each client are redirected to one configured mailbox: every authenticated user is mapped to exactly one destination email address.
-- Recipient rewrite: the envelope recipients and the `To`, `Cc`, `Bcc` and `Reply-To` headers become the client's destination address.
+- Mails of each client are redirected to one configured mailbox: every authenticated user is mapped to exactly one destination email address. Recipients in the client's trusted list keep their address.
+- Recipient rewrite: the envelope recipients and the `To`, `Cc`, `Bcc` and `Reply-To` headers become the client's destination address, except the trusted recipients.
 - Sender rewrite: the envelope sender and the `From` and `Sender` headers become `<username>@<MAILNAME>`, or `OVERRIDE_SENDER` if set.
 - The relay delivers every mail through `SMARTHOST`, with TLS and a verified certificate.
 
@@ -99,7 +99,7 @@ Other projects cover parts of this. Only Exim Notification Relay combines a cent
 The `clients` file has one line per client:
 
 ```
-username:password-hash:destination-email-address
+username:password-hash:destination-email-address[:trusted-recipients]
 ```
 
 The destination is exactly one address with local part and domain; a line without one cannot log in.
@@ -112,6 +112,25 @@ The password hash is a crypt hash, for example bcrypt. Use a random password per
 openssl rand -base64 24                     # random client password
 htpasswd -nBC 12 username | cut -d: -f2     # bcrypt hash; prompts for the password
 ```
+
+#### Trusted Recipients
+
+The optional last field of a client lists recipients that keep their address; every other recipient of the client becomes the destination. The field is a comma-separated list, for example `friend@example.com,example.org,*.example.org`.
+
+| Entry | Matches |
+|---|---|
+| `friend@example.com` | that address |
+| `example.com` | that domain, not its subdomains |
+| `*.example.com` | its subdomains, not the domain itself; for both, list `example.com,*.example.com` |
+| `*` | every address (see below) |
+
+- Case is ignored. An entry cannot contain `:`.
+- The list is configuration, not user input. Exim reads it as an address list and evaluates every item, so it accepts more than the table (a regex that starts with `^`, a lookup). Only the administrator writes it.
+- List only addresses and domains that you control. Whoever has the client's password can mail them, with the client's sender address and any text.
+- Only the recipients change. The sender is always `<username>@<MAILNAME>`, also when its address is in the list.
+- The send limit counts mails, not recipients.
+
+**`*` removes the restriction.** A client with `*` can mail anyone, and whoever has its password can send spam through the relay for that client, within the send limit. The destination is then only needed to log in. Use `*` only for an application that must mail the public, for example the password reset mails of a WordPress site.
 
 #### Clients File Written by a Program
 
@@ -136,7 +155,7 @@ With `CLIENTS_SOURCE=pgsql`, the relay reads the clients from the view `relay_cl
 
 ```sql
 CREATE VIEW relay_clients AS
-  SELECT username, password_hash, destination FROM clients;  -- your table
+  SELECT username, password_hash, destination, trusted_recipients FROM clients;  -- your table
 CREATE ROLE relay LOGIN PASSWORD '...';
 GRANT SELECT ON relay_clients TO relay;
 ```
@@ -144,6 +163,7 @@ GRANT SELECT ON relay_clients TO relay;
 - `username`: lower-case and unique; the relay compares the lower-case login name.
 - `password_hash`: a crypt hash as in the `clients` file (bcrypt cost 12), not the password format of a web framework such as Django.
 - `destination`: exactly one address, as in the `clients` file.
+- `trusted_recipients`: the [trusted recipients](#trusted-recipients) as in the `clients` file. NULL means none. The column is required: while the view lacks it, every login fails with a temporary error (435), and the log names the column.
 
 The relay reads the connection from a libpq [service file](https://www.postgresql.org/docs/current/libpq-pgservice.html), for example a Docker secret. Its section is named `relay` (`PGSERVICE`):
 
